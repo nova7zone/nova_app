@@ -29,13 +29,26 @@ nova_app/
 
 ## 빌드와 배포
 
-- 빌드: 앱 폴더에서 `npx eas-cli@latest build -p android --profile preview` (APK 생성).
-- 배포: 결과 APK를 `I:\내 드라이브\nova_app\<앱 slug>.apk` 에 **같은 파일명으로 덮어씁니다**. 파일명을 바꾸면 Drive 링크와 QR이 바뀝니다.
+모든 명령은 저장소 루트에서 실행합니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `npm run release -- <slug>` | EAS 빌드(preview APK) → 다운로드 → Drive 폴더의 `<slug>.apk`에 덮어쓰기 |
+| `npm run release -- <slug> --skip-build` | 빌드 없이 마지막 성공 빌드만 Drive에 반영 |
+| `npm run release:pdf` | `npm run release -- nova-pdf-viewer` 단축 명령 |
+| `npm run qr -- <slug> <Drive 파일 링크>` | Drive APK를 가리키는 QR 생성 (`docs/qr/`, Drive 폴더), 파일 ID를 `release.config.json`에 기록 |
+| `npm run new-app -- <slug> "<표시 이름>"` | `templates/expo-app`으로 `apps/<slug>` 생성 |
+
+- Drive 폴더 경로와 앱별 Drive 파일 ID는 `release.config.json`에 있습니다.
+- APK는 **같은 파일명에 덮어써야** Drive 파일 ID와 QR이 유지됩니다. Drive의 APK를 지우거나 이름을 바꾸지 않습니다. 바뀌었다면 `npm run qr`로 QR을 다시 만듭니다.
+- EAS 빌드 결과(APK)는 Expo 서버에서 일정 기간 뒤 만료됩니다. 오래 쓰는 링크는 Drive 쪽입니다.
+- EAS는 커밋된 내용으로 빌드합니다. 배포 전에 커밋합니다.
 - APK, AAB, keystore 파일은 git에 커밋하지 않습니다. 서명 키는 EAS가 관리합니다.
 
 ## 새 앱 추가
 
-1. `apps/<새-앱>/` 에 Expo 앱을 만듭니다.
-2. `package.json`의 `name`, `app.json`의 `name`/`slug`/`android.package`를 위 규칙대로 맞춥니다.
-3. 앱 폴더에서 `npx eas-cli@latest init`, 루트에서 `npm install`.
-4. 루트 `package.json` scripts에 단축 명령을 추가합니다.
+1. `npm run new-app -- <slug> "<표시 이름>"` (예: `npm run new-app -- nova-memo "Nova Memo"`)
+2. `npm install`, 그리고 `apps/<slug>`에서 `npx eas-cli@latest init`
+3. 커밋 후 `npm run release -- <slug>`
+4. Drive 동기화가 끝나면 Drive 웹에서 APK 링크를 복사해 `npm run qr -- <slug> <링크>`
+5. 템플릿 자체를 고칠 때는 `templates/expo-app`을 수정합니다. 이미 만든 앱에는 반영되지 않습니다.

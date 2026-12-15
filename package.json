@@ -6,8 +6,15 @@
     "packages/*"
   ],
   "scripts": {
+    "new-app": "node scripts/new-app.mjs",
+    "release": "node scripts/release.mjs",
+    "qr": "node scripts/qr.mjs",
     "pdf": "npm run start -w nova-pdf-viewer",
     "pdf:lint": "npm run lint -w nova-pdf-viewer",
-    "pdf:typecheck": "npm run typecheck -w nova-pdf-viewer"
+    "pdf:typecheck": "npm run typecheck -w nova-pdf-viewer",
+    "release:pdf": "node scripts/release.mjs nova-pdf-viewer"
+  },
+  "devDependencies": {
+    "qrcode": "^1.5.4"
   }
 }
