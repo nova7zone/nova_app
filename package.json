@@ -7,6 +7,7 @@
   ],
   "scripts": {
     "pdf": "npm run start -w nova-pdf-viewer",
-    "pdf:lint": "npm run lint -w nova-pdf-viewer"
+    "pdf:lint": "npm run lint -w nova-pdf-viewer",
+    "pdf:typecheck": "npm run typecheck -w nova-pdf-viewer"
   }
 }
