@@ -1,5 +1,5 @@
+import * as IntentLauncher from 'expo-intent-launcher';
 import ReactNativeBlobUtil from 'react-native-blob-util';
-import { Linking } from 'react-native';
 
 /** 내장 저장소 최상위 경로. */
 export const ROOT_PATH = '/storage/emulated/0';
@@ -36,19 +36,19 @@ export async function listFolder(path: string): Promise<StorageItem[]> {
     });
 }
 
-/** 저장소 최상위 폴더가 보이면 모든 파일 접근 권한이 있는 것으로 봅니다. */
-export async function hasAllFilesAccess(): Promise<boolean> {
-  try {
-    const names = await ReactNativeBlobUtil.fs.ls(ROOT_PATH);
-    return names.length > 0;
-  } catch {
-    return false;
-  }
+/** 상위 폴더 경로. 최상위(ROOT_PATH)에서는 null입니다. */
+export function parentOf(path: string): string | null {
+  if (path === ROOT_PATH || !path.startsWith(ROOT_PATH)) return null;
+  const idx = path.lastIndexOf('/');
+  return idx <= ROOT_PATH.length ? ROOT_PATH : path.slice(0, idx);
 }
 
-/** 이 앱의 "모든 파일 접근" 설정 화면을 엽니다. */
+/**
+ * 이 앱의 "모든 파일 접근" 설정 화면을 엽니다.
+ * 앱은 data(package:<앱 패키지>)로 지정해야 해당 앱의 설정 화면이 열립니다.
+ */
 export async function openAllFilesSettings(applicationId: string) {
-  await Linking.sendIntent('android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION', [
-    { key: 'package', value: applicationId },
-  ]);
+  await IntentLauncher.startActivityAsync('android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION', {
+    data: `package:${applicationId}`,
+  });
 }

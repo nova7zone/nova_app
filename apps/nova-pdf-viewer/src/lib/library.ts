@@ -6,8 +6,10 @@ export type PdfEntry = {
   id: string;
   /** 화면에 보이는 이름. */
   name: string;
-  /** 피커가 준 원본 이름. 같은 파일 중복 판별에 씁니다. 예전 항목에는 없을 수 있습니다. */
+  /** 피커가 준 원본 이름. 예전 항목의 중복 판별에 씁니다. 예전 항목에는 없을 수 있습니다. */
   sourceName?: string;
+  /** 가져온 원본 파일의 경로. 중복 판별에 씁니다. 예전 항목에는 없습니다. */
+  sourcePath?: string;
   /** 사용자가 직접 정한 이름. 있으면 항상 이 이름을 씁니다. */
   customName?: string;
   uri: string;
@@ -78,20 +80,31 @@ export async function importPdf(source: { path: string; name: string; size: numb
   const size = source.size;
 
   const entries = await loadLibrary();
-  const existing = entries.find((e) => e.sourceName === sourceName && e.size === size);
+  // 같은 경로·같은 크기면 같은 파일입니다. 경로 정보가 없는 예전 항목은 이름으로 비교합니다.
+  const existing = entries.find(
+    (e) => e.size === size && (e.sourcePath ? e.sourcePath === source.path : e.sourceName === sourceName),
+  );
   if (existing) return existing;
 
   ensureStorage();
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const target = new File(pdfDir, `${id}.pdf`);
   // 앱 폴더 경로는 file:// 를 뗀 절대 경로로 복사합니다.
-  await ReactNativeBlobUtil.fs.cp(source.path, decodeURI(target.uri).replace(/^file:\/\//, ''));
+  const targetPath = decodeURI(target.uri).replace(/^file:\/\//, '');
+  try {
+    await ReactNativeBlobUtil.fs.cp(source.path, targetPath);
+  } catch (e) {
+    // 복사가 중간에 실패하면 불완전한 파일을 남기지 않습니다.
+    if (await ReactNativeBlobUtil.fs.exists(targetPath)) await ReactNativeBlobUtil.fs.unlink(targetPath);
+    throw e;
+  }
 
   const now = Date.now();
   const entry: PdfEntry = {
     id,
     name: isReadableName(sourceName) ? sourceName : fallbackName(now),
     sourceName,
+    sourcePath: source.path,
     uri: target.uri,
     size,
     addedAt: now,

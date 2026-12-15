@@ -9,9 +9,9 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDate, formatSize, importPdf } from '@/lib/library';
 import {
-  hasAllFilesAccess,
   listFolder,
   openAllFilesSettings,
+  parentOf,
   ROOT_PATH,
   START_PATH,
   type StorageItem,
@@ -22,19 +22,21 @@ export default function BrowseScreen() {
   const theme = useTheme();
   const { path } = useLocalSearchParams<{ path?: string }>();
   const folder = path ?? START_PATH;
+  const parent = parentOf(folder);
 
-  const [access, setAccess] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<StorageItem[]>([]);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const ok = await hasAllFilesAccess();
-    setAccess(ok);
-    if (!ok) return;
+    setLoading(true);
     try {
       setItems(await listFolder(folder));
     } catch (e) {
+      setItems([]);
       Alert.alert('폴더를 열 수 없습니다', e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
   }, [folder]);
 
@@ -58,63 +60,74 @@ export default function BrowseScreen() {
     }
   };
 
-  if (access === null) {
-    return (
-      <ThemedView style={styles.center}>
-        <ActivityIndicator />
-      </ThemedView>
-    );
-  }
-
-  if (!access) {
-    return (
-      <ThemedView style={styles.center}>
-        <ThemedText style={styles.message}>
-          저장소의 PDF 파일 이름을 보려면 「모든 파일 접근」 권한이 필요합니다.{'\n'}설정에서 허용한 뒤 돌아오세요.
-        </ThemedText>
-        <Pressable
-          onPress={() => openAllFilesSettings(Application.applicationId ?? '')}
-          style={[styles.button, { backgroundColor: '#208AEF' }]}>
-          <ThemedText style={styles.buttonText}>권한 설정 열기</ThemedText>
-        </Pressable>
-      </ThemedView>
-    );
-  }
+  const goUp = () => {
+    if (parent) router.replace({ pathname: '/browse', params: { path: parent } });
+  };
 
   const shown = folder.startsWith(ROOT_PATH) ? folder.slice(ROOT_PATH.length) || '/' : folder;
+  const pdfCount = items.filter((i) => !i.isDirectory).length;
 
   return (
     <ThemedView style={styles.container}>
-      <ThemedText type="small" themeColor="textSecondary" style={styles.path} numberOfLines={1}>
-        {shown}
-      </ThemedText>
-      <FlatList
-        data={items}
-        keyExtractor={(item) => item.path}
-        contentContainerStyle={styles.list}
-        ListEmptyComponent={
-          <ThemedText themeColor="textSecondary" style={styles.empty}>
-            PDF 파일과 폴더가 없습니다.
-          </ThemedText>
-        }
-        renderItem={({ item }) => (
-          <Pressable
-            disabled={busy}
-            onPress={() =>
-              item.isDirectory
-                ? router.push({ pathname: '/browse', params: { path: item.path } })
-                : openPdf(item)
-            }
-            style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement }]}>
-            <ThemedText numberOfLines={2}>{item.isDirectory ? `📁 ${item.name}` : item.name}</ThemedText>
-            {!item.isDirectory && (
-              <ThemedText type="small" themeColor="textSecondary">
-                {formatDate(item.lastModified)} · {formatSize(item.size)}
-              </ThemedText>
-            )}
+      <View style={styles.topBar}>
+        <ThemedText type="small" themeColor="textSecondary" style={styles.path} numberOfLines={1}>
+          {shown}
+        </ThemedText>
+        {parent && (
+          <Pressable onPress={goUp} style={[styles.upButton, { backgroundColor: theme.backgroundElement }]}>
+            <ThemedText type="smallBold">⬆ 상위 폴더</ThemedText>
           </Pressable>
         )}
-      />
+      </View>
+
+      {loading ? (
+        <View style={styles.center}>
+          <ActivityIndicator />
+        </View>
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={(item) => item.path}
+          contentContainerStyle={styles.list}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <ThemedText themeColor="textSecondary" style={styles.emptyText}>
+                이 폴더에서 항목을 찾지 못했습니다.{'\n'}PDF가 있는데도 안 보이면 「모든 파일 접근」이 꺼져 있을 수 있습니다.
+              </ThemedText>
+              <Pressable
+                onPress={() => openAllFilesSettings(Application.applicationId ?? '')}
+                style={[styles.button, { backgroundColor: '#208AEF' }]}>
+                <ThemedText style={styles.buttonText}>권한 설정 열기</ThemedText>
+              </Pressable>
+            </View>
+          }
+          ListFooterComponent={
+            items.length > 0 && pdfCount === 0 ? (
+              <ThemedText type="small" themeColor="textSecondary" style={styles.footer}>
+                이 폴더에는 PDF가 없습니다. 폴더를 열어 보세요.
+              </ThemedText>
+            ) : undefined
+          }
+          renderItem={({ item }) => (
+            <Pressable
+              disabled={busy}
+              onPress={() =>
+                item.isDirectory
+                  ? router.push({ pathname: '/browse', params: { path: item.path } })
+                  : openPdf(item)
+              }
+              style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement }]}>
+              <ThemedText numberOfLines={2}>{item.isDirectory ? `📁 ${item.name}` : item.name}</ThemedText>
+              {!item.isDirectory && (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {formatDate(item.lastModified)} · {formatSize(item.size)}
+                </ThemedText>
+              )}
+            </Pressable>
+          )}
+        />
+      )}
+
       {busy && (
         <View style={styles.overlay}>
           <ActivityIndicator />
@@ -126,13 +139,16 @@ export default function BrowseScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingTop: Spacing.two },
+  path: { flex: 1 },
+  upButton: { paddingVertical: Spacing.one, paddingHorizontal: Spacing.two, borderRadius: Spacing.two },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.four, gap: Spacing.three },
-  message: { textAlign: 'center' },
+  empty: { alignItems: 'center', marginTop: Spacing.six, gap: Spacing.three, paddingHorizontal: Spacing.four },
+  emptyText: { textAlign: 'center' },
+  footer: { textAlign: 'center', marginTop: Spacing.three },
   button: { paddingVertical: Spacing.three, paddingHorizontal: Spacing.four, borderRadius: Spacing.three },
   buttonText: { color: '#ffffff', fontWeight: 700 },
-  path: { paddingHorizontal: Spacing.three, paddingTop: Spacing.two },
   list: { padding: Spacing.three, gap: Spacing.two, flexGrow: 1 },
-  empty: { textAlign: 'center', marginTop: Spacing.six },
   row: { padding: Spacing.three, borderRadius: Spacing.three, gap: Spacing.one },
-  overlay: { ...StyleSheet.absoluteFill,alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
+  overlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
 });
