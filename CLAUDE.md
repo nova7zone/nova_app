@@ -33,13 +33,21 @@ nova_app/
 
 | 명령 | 하는 일 |
 |---|---|
-| `npm run release -- <slug>` | EAS 빌드(preview APK) → 다운로드 → Drive 폴더의 `<slug>.apk`에 덮어쓰기 |
+| `npm run release -- <slug>` | EAS 빌드(preview APK) → 다운로드 → Drive `nova_app/<slug>/<slug>.apk`에 덮어쓰기, `version.json` 갱신 |
 | `npm run release -- <slug> --skip-build` | 빌드 없이 마지막 성공 빌드만 Drive에 반영 |
 | `npm run release:pdf` | `npm run release -- nova-pdf-viewer` 단축 명령 |
-| `npm run qr -- <slug> <Drive 파일 링크>` | Drive APK를 가리키는 QR 생성 (`docs/qr/`, Drive 폴더), 파일 ID를 `release.config.json`에 기록 |
+| `npm run qr -- <slug> <Drive 파일 링크>` | Drive APK를 가리키는 QR 생성 (`docs/qr/`, Drive `nova_app/<slug>/` 폴더), 파일 ID를 `release.config.json`에 기록 |
 | `npm run new-app -- <slug> "<표시 이름>"` | `templates/expo-app`으로 `apps/<slug>` 생성 |
 
 - Drive 폴더 경로와 앱별 Drive 파일 ID는 `release.config.json`에 있습니다.
+- Drive 구조는 앱마다 폴더 하나입니다. 새 앱 파일이 다른 앱과 섞이지 않게 합니다.
+  ```
+  nova_app/
+  └─ <slug>/
+     ├─ <slug>.apk        # 최신 APK (같은 이름으로 덮어씀)
+     ├─ <slug>-qr.png
+     └─ version.json      # { versionName, versionCode, buildId, updatedAt } — 앱의 업데이트 확인용
+  ```
 - APK는 **같은 파일명에 덮어써야** Drive 파일 ID와 QR이 유지됩니다. Drive의 APK를 지우거나 이름을 바꾸지 않습니다. 바뀌었다면 `npm run qr`로 QR을 다시 만듭니다.
 - EAS 빌드 결과(APK)는 Expo 서버에서 일정 기간 뒤 만료됩니다. 오래 쓰는 링크는 Drive 쪽입니다.
 - EAS는 커밋된 내용으로 빌드합니다. 배포 전에 커밋합니다.

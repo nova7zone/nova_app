@@ -22,7 +22,8 @@ const url = driveViewUrl(fileId);
 const options = { width: 600, margin: 2, errorCorrectionLevel: 'M' };
 
 const outputs = [path.join(ROOT, 'docs', 'qr', `${slug}-qr.png`)];
-if (fs.existsSync(config.driveDir)) outputs.push(path.join(config.driveDir, `${slug}-qr.png`));
+// Drive에는 앱 폴더 안에 저장합니다. (<Drive>/nova_app/<slug>/<slug>-qr.png)
+if (fs.existsSync(config.driveDir)) outputs.push(path.join(config.driveDir, slug, `${slug}-qr.png`));
 
 for (const file of outputs) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

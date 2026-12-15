@@ -3,7 +3,8 @@
 //   예) npm run release -- nova-pdf-viewer
 //       npm run release -- nova-pdf-viewer --skip-build   (빌드 없이 마지막 성공 빌드만 Drive에 반영)
 //
-// 1) EAS 클라우드 빌드(APK)  2) APK 다운로드  3) Drive 폴더의 <slug>.apk 에 덮어쓰기
+// 1) EAS 클라우드 빌드(APK)  2) APK 다운로드
+// 3) Drive의 <slug>/ 폴더에 <slug>.apk 덮어쓰기  4) <slug>/version.json 갱신
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -76,12 +77,32 @@ await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmp));
 const sizeMb = (fs.statSync(tmp).size / 1024 / 1024).toFixed(1);
 console.log(`  ${sizeMb} MB`);
 
+// 앱별 폴더(<Drive>/nova_app/<slug>/)에 저장합니다.
 // 같은 파일명에 내용을 덮어써야 Drive 파일 ID(=QR 링크)가 유지됩니다. 삭제 후 새로 만들지 않습니다.
-step('Drive 폴더에 덮어쓰는 중');
-const target = path.join(driveDir, `${slug}.apk`);
+const appFolder = path.join(driveDir, slug);
+fs.mkdirSync(appFolder, { recursive: true });
+
+step('Drive 앱 폴더에 덮어쓰는 중');
+const target = path.join(appFolder, `${slug}.apk`);
 fs.copyFileSync(tmp, target);
 fs.rmSync(tmp, { force: true });
 console.log(`  ${target}`);
+
+// 앱이 Drive에서 최신 버전을 확인할 때 읽는 파일입니다. 같은 이름으로 덮어씁니다.
+const versionInfo = {
+  slug,
+  versionName: build.appVersion ?? null,
+  versionCode: build.appBuildVersion ?? null,
+  buildId: build.id ?? null,
+  updatedAt: new Date().toISOString(),
+};
+fs.writeFileSync(path.join(appFolder, 'version.json'), JSON.stringify(versionInfo, null, 2) + '\n');
+console.log(`  ${path.join(appFolder, 'version.json')} (버전 ${versionInfo.versionName}, code ${versionInfo.versionCode})`);
+
+const legacy = path.join(driveDir, `${slug}.apk`);
+if (fs.existsSync(legacy)) {
+  console.warn(`\n⚠ 예전 위치의 파일이 남아 있습니다: ${legacy}\n  Drive 웹에서 앱 폴더로 옮긴 뒤 지우세요. (옮기면 파일 ID가 유지됩니다)`);
+}
 
 const fileId = config.apps?.[slug]?.driveFileId;
 console.log('\n✔ 배포 완료. Drive 동기화가 끝나면 휴대폰에서 받을 수 있습니다.');
