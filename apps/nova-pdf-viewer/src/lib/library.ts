@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import ReactNativeBlobUtil from 'react-native-blob-util';
 
 /** 앱이 기억하는 PDF 한 건. 파일 자체는 앱 전용 폴더(documents/pdfs)에 복사해 둡니다. */
 export type PdfEntry = {
@@ -7,6 +8,8 @@ export type PdfEntry = {
   name: string;
   /** 피커가 준 원본 이름. 같은 파일 중복 판별에 씁니다. 예전 항목에는 없을 수 있습니다. */
   sourceName?: string;
+  /** 사용자가 직접 정한 이름. 있으면 항상 이 이름을 씁니다. */
+  customName?: string;
   uri: string;
   size: number;
   addedAt: number;
@@ -44,8 +47,8 @@ export async function loadLibrary(): Promise<PdfEntry[]> {
       .map((e) => ({
         ...e,
         sourceName: e.sourceName ?? e.name,
-        // 예전에 저장된 ID형 이름도 목록에서는 읽을 수 있는 이름으로 보여줍니다.
-        name: isReadableName(e.name) ? e.name : fallbackName(e.addedAt),
+        // 사용자가 정한 이름이 있으면 그것을, 없으면 ID형 이름을 읽을 수 있는 이름으로 바꿔 보여줍니다.
+        name: e.customName ?? (isReadableName(e.name) ? e.name : fallbackName(e.addedAt)),
       }));
   } catch {
     return [];
@@ -67,16 +70,12 @@ export async function getEntry(id: string) {
 }
 
 /**
- * 시스템 파일 선택기로 PDF를 고르고 앱 폴더에 복사합니다.
+ * 저장소에서 고른 PDF를 앱 폴더에 복사하고 목록에 넣습니다.
  * 같은 이름과 크기의 파일이 이미 있으면 새로 복사하지 않고 기존 항목을 돌려줍니다.
  */
-export async function pickAndImportPdf(): Promise<PdfEntry | null> {
-  const picked = await File.pickFileAsync({ mimeTypes: 'application/pdf' });
-  if (picked.canceled) return null;
-
-  const source = picked.result;
-  const sourceName = source.name || 'document.pdf';
-  const size = source.size ?? 0;
+export async function importPdf(source: { path: string; name: string; size: number }): Promise<PdfEntry> {
+  const sourceName = source.name;
+  const size = source.size;
 
   const entries = await loadLibrary();
   const existing = entries.find((e) => e.sourceName === sourceName && e.size === size);
@@ -85,7 +84,8 @@ export async function pickAndImportPdf(): Promise<PdfEntry | null> {
   ensureStorage();
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const target = new File(pdfDir, `${id}.pdf`);
-  await source.copy(target);
+  // 앱 폴더 경로는 file:// 를 뗀 절대 경로로 복사합니다.
+  await ReactNativeBlobUtil.fs.cp(source.path, decodeURI(target.uri).replace(/^file:\/\//, ''));
 
   const now = Date.now();
   const entry: PdfEntry = {
@@ -106,6 +106,12 @@ export async function pickAndImportPdf(): Promise<PdfEntry | null> {
 export async function updateEntry(id: string, patch: Partial<Omit<PdfEntry, 'id' | 'uri'>>) {
   const entries = await loadLibrary();
   await saveLibrary(entries.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+}
+
+/** 사용자가 정한 이름을 저장합니다. 빈 이름이면 자동 이름으로 되돌립니다. */
+export async function renameEntry(id: string, name: string) {
+  const trimmed = name.trim();
+  await updateEntry(id, { customName: trimmed || undefined });
 }
 
 export async function removeEntry(id: string) {

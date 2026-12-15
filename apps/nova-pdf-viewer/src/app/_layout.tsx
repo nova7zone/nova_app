@@ -9,6 +9,7 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       <Stack>
         <Stack.Screen name="index" options={{ title: 'Nova PDF' }} />
+        <Stack.Screen name="browse" options={{ title: '파일 찾기' }} />
         <Stack.Screen name="viewer/[id]" options={{ title: '' }} />
       </Stack>
     </ThemeProvider>

@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.nova7zone.novapdfviewer"
+      "package": "com.nova7zone.novapdfviewer",
+      "permissions": ["android.permission.MANAGE_EXTERNAL_STORAGE"]
     },
     "plugins": [
       "expo-router",
