@@ -78,6 +78,11 @@ export default function BrowseScreen() {
             <ThemedText type="smallBold">⬆ 상위 폴더</ThemedText>
           </Pressable>
         )}
+        <Pressable
+          onPress={() => openAllFilesSettings(Application.applicationId ?? '')}
+          style={[styles.upButton, { backgroundColor: theme.backgroundElement }]}>
+          <ThemedText type="smallBold">🔐 권한</ThemedText>
+        </Pressable>
       </View>
 
       {loading ? (
