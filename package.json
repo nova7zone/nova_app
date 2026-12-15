@@ -1,0 +1,12 @@
+{
+  "name": "nova-app",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "pdf": "npm run start -w nova-pdf-viewer",
+    "pdf:lint": "npm run lint -w nova-pdf-viewer"
+  }
+}
