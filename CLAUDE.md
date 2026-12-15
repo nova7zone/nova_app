@@ -18,6 +18,7 @@ nova_app/
 ## 규칙
 
 - 대상 플랫폼은 **Android만**입니다. iOS 전용 설정이나 코드는 추가하지 않습니다.
+- 각 앱의 `app.json`에는 `"platforms": ["android"]`를 두고 `web` 설정(특히 `"output": "server"`)을 넣지 않습니다. 넣으면 EAS 빌드의 JS 번들 단계에서 서버용 번들을 만들다가 네이티브 모듈 오류(`__fbBatchedBridgeConfig is not set`)로 실패합니다.
 - 패키지 매니저는 **npm workspaces**입니다. 의존성 추가는 앱 폴더에서 `npx expo install <package>`로 합니다.
 - 루트 `npm install` 한 번으로 모든 앱의 의존성이 설치됩니다. 앱 폴더 안에 `package-lock.json`이나 `node_modules`를 따로 만들지 않습니다.
 - 앱 폴더 이름과 `package.json`의 `name`, `app.json`의 `slug`는 소문자-하이픈으로 통일합니다 (예: `nova-pdf-viewer`).
