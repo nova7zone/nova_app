@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppMenu, type AppMenuItem } from '@/components/app-menu';
 import { RenameDialog } from '@/components/rename-dialog';
+import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -95,6 +96,10 @@ export default function HomeScreen() {
     ]);
   };
 
+  const openViewer = (entry: PdfEntry) => {
+    router.push({ pathname: '/viewer/[id]', params: { id: entry.id } });
+  };
+
   // 길게 누르면 이름 변경과 삭제 중 고르게 합니다.
   const showItemActions = (entry: PdfEntry) => {
     Alert.alert(entry.name, undefined, [
@@ -152,19 +157,17 @@ export default function HomeScreen() {
             </ThemedText>
           }
           renderItem={({ item }) => (
-            <Pressable
-              onPress={() => router.push({ pathname: '/viewer/[id]', params: { id: item.id } })}
+            <SwipeRow
+              onPress={() => openViewer(item)}
               onLongPress={() => showItemActions(item)}
-              style={({ pressed }) => [
-                styles.row,
-                { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement },
-              ]}>
+              onSwipeRight={() => openViewer(item)}
+              onSwipeLeft={() => confirmRemove(item)}>
               <ThemedText numberOfLines={2}>{item.name}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 {formatDate(item.lastOpenedAt)} · {formatSize(item.size)}
                 {item.pageCount ? ` · ${item.lastPage}/${item.pageCount}쪽` : ''}
               </ThemedText>
-            </Pressable>
+            </SwipeRow>
           )}
         />
         <View style={styles.footer}>
@@ -186,7 +189,6 @@ const styles = StyleSheet.create({
   list: { padding: Spacing.three, gap: Spacing.two, flexGrow: 1 },
   sectionTitle: { marginBottom: Spacing.one },
   empty: { textAlign: 'center', marginTop: Spacing.six },
-  row: { padding: Spacing.three, borderRadius: Spacing.three, gap: Spacing.one },
   footer: { padding: Spacing.three },
   button: {
     backgroundColor: '#208AEF',

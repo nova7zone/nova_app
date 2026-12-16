@@ -64,6 +64,11 @@ export default function BrowseScreen() {
     if (parent) router.replace({ pathname: '/browse', params: { path: parent } });
   };
 
+  // 어느 폴더에 있든 최근 파일(첫 화면)로 돌아갑니다.
+  const goHome = () => {
+    router.dismissAll();
+  };
+
   const shown = folder.startsWith(ROOT_PATH) ? folder.slice(ROOT_PATH.length) || '/' : folder;
   const pdfCount = items.filter((i) => !i.isDirectory).length;
 
@@ -78,6 +83,9 @@ export default function BrowseScreen() {
             <ThemedText type="smallBold">⬆ 상위 폴더</ThemedText>
           </Pressable>
         )}
+        <Pressable onPress={goHome} style={[styles.upButton, { backgroundColor: theme.backgroundElement }]}>
+          <ThemedText type="smallBold">🏠 최근</ThemedText>
+        </Pressable>
         <Pressable
           onPress={() => openAllFilesSettings(Application.applicationId ?? '')}
           style={[styles.upButton, { backgroundColor: theme.backgroundElement }]}>

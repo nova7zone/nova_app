@@ -19,7 +19,28 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.nova7zone.novapdfviewer",
-      "permissions": ["android.permission.MANAGE_EXTERNAL_STORAGE"]
+      "permissions": [
+        "android.permission.MANAGE_EXTERNAL_STORAGE"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "category": [
+            "DEFAULT",
+            "BROWSABLE"
+          ],
+          "data": [
+            {
+              "scheme": "content",
+              "mimeType": "application/pdf"
+            },
+            {
+              "scheme": "file",
+              "mimeType": "application/pdf"
+            }
+          ]
+        }
+      ]
     },
     "plugins": [
       "expo-router",
@@ -32,7 +53,7 @@
         }
       ],
       "@config-plugins/react-native-blob-util",
-      "@config-plugins/react-native-pdf"
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

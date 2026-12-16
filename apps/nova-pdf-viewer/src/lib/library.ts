@@ -75,38 +75,40 @@ export async function getEntry(id: string) {
  * 저장소에서 고른 PDF를 앱 폴더에 복사하고 목록에 넣습니다.
  * 같은 이름과 크기의 파일이 이미 있으면 새로 복사하지 않고 기존 항목을 돌려줍니다.
  */
-export async function importPdf(source: { path: string; name: string; size: number }): Promise<PdfEntry> {
-  const sourceName = source.name;
-  const size = source.size;
+type SourceInfo = { sourcePath: string; sourceName: string; size: number };
 
+/**
+ * 원본을 앱 폴더로 복사하고 목록에 넣습니다. 같은 경로·같은 크기면 새로 복사하지 않고 기존 항목을 돌려줍니다.
+ * 경로 정보가 없는 예전 항목은 이름으로 비교합니다.
+ */
+async function addEntry(source: SourceInfo, copy: (target: File) => Promise<void>): Promise<PdfEntry> {
   const entries = await loadLibrary();
-  // 같은 경로·같은 크기면 같은 파일입니다. 경로 정보가 없는 예전 항목은 이름으로 비교합니다.
   const existing = entries.find(
-    (e) => e.size === size && (e.sourcePath ? e.sourcePath === source.path : e.sourceName === sourceName),
+    (e) =>
+      e.size === source.size &&
+      (e.sourcePath ? e.sourcePath === source.sourcePath : e.sourceName === source.sourceName),
   );
   if (existing) return existing;
 
   ensureStorage();
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const target = new File(pdfDir, `${id}.pdf`);
-  // 앱 폴더 경로는 file:// 를 뗀 절대 경로로 복사합니다.
-  const targetPath = decodeURI(target.uri).replace(/^file:\/\//, '');
   try {
-    await ReactNativeBlobUtil.fs.cp(source.path, targetPath);
+    await copy(target);
   } catch (e) {
     // 복사가 중간에 실패하면 불완전한 파일을 남기지 않습니다.
-    if (await ReactNativeBlobUtil.fs.exists(targetPath)) await ReactNativeBlobUtil.fs.unlink(targetPath);
+    if (target.exists) target.delete();
     throw e;
   }
 
   const now = Date.now();
   const entry: PdfEntry = {
     id,
-    name: isReadableName(sourceName) ? sourceName : fallbackName(now),
-    sourceName,
-    sourcePath: source.path,
+    name: isReadableName(source.sourceName) ? source.sourceName : fallbackName(now),
+    sourceName: source.sourceName,
+    sourcePath: source.sourcePath,
     uri: target.uri,
-    size,
+    size: source.size,
     addedAt: now,
     lastOpenedAt: now,
     lastPage: 1,
@@ -114,6 +116,23 @@ export async function importPdf(source: { path: string; name: string; size: numb
   };
   await saveLibrary([entry, ...entries]);
   return entry;
+}
+
+/** 저장소 탐색기에서 고른 파일(절대 경로)을 가져옵니다. */
+export async function importPdf(source: { path: string; name: string; size: number }): Promise<PdfEntry> {
+  return addEntry({ sourcePath: source.path, sourceName: source.name, size: source.size }, async (target) => {
+    // ReactNativeBlobUtil은 file:// 를 뗀 절대 경로를 씁니다.
+    await ReactNativeBlobUtil.fs.cp(source.path, decodeURI(target.uri).replace(/^file:\/\//, ''));
+  });
+}
+
+/** 다른 앱이 "PDF로 열기"로 넘긴 content:// 또는 file:// 주소를 가져옵니다. */
+export async function importPdfFromUri(uri: string): Promise<PdfEntry> {
+  const src = new File(uri);
+  return addEntry(
+    { sourcePath: uri, sourceName: src.name || 'document.pdf', size: src.size ?? 0 },
+    (target) => src.copy(target),
+  );
 }
 
 export async function updateEntry(id: string, patch: Partial<Omit<PdfEntry, 'id' | 'uri'>>) {

@@ -1,8 +1,10 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
+import * as FileSystem from 'expo-file-system/legacy';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import Pdf, { type PdfRef } from 'react-native-pdf';
+import type { Ref } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View, type ViewStyle, type StyleProp } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { WebView as RNWebView } from 'react-native-webview';
 
 import { PageJumpDialog } from '@/components/page-jump-dialog';
 import { ThemedText } from '@/components/themed-text';
@@ -10,19 +12,44 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { getEntry, updateEntry, type PdfEntry } from '@/lib/library';
+import { buildViewerHtml } from '@/lib/pdf-viewer-html';
+import { loadViewerSources } from '@/lib/pdf-viewer-assets';
+
+type WebViewHandle = { injectJavaScript: (script: string) => void };
+
+// react-native-webview 14의 타입이 현재 React Native 타입과 맞지 않아 쓰는 props만 직접 적습니다.
+type PdfWebViewProps = {
+  ref?: Ref<WebViewHandle>;
+  originWhitelist: string[];
+  source: { html: string };
+  javaScriptEnabled?: boolean;
+  domStorageEnabled?: boolean;
+  allowFileAccess?: boolean;
+  onMessage: (event: { nativeEvent: { data: string } }) => void;
+  onError?: (event: { nativeEvent: { description: string } }) => void;
+  style?: StyleProp<ViewStyle>;
+};
+const PdfWebView = RNWebView as unknown as React.ComponentType<PdfWebViewProps>;
+
+type WebMessage =
+  | { type: 'ready' }
+  | { type: 'page'; page: number; total: number }
+  | { type: 'error'; message: string };
 
 export default function ViewerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const pdfRef = useRef<PdfRef>(null);
+  const webRef = useRef<WebViewHandle>(null);
 
   const [entry, setEntry] = useState<PdfEntry | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [html, setHtml] = useState<string | null>(null);
+  const [webReady, setWebReady] = useState(false);
+  const [opened, setOpened] = useState(false);
   const [page, setPage] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [barVisible, setBarVisible] = useState(true);
   const [jumpOpen, setJumpOpen] = useState(false);
 
   // 마지막으로 본 페이지를 기억해 두었다가 화면을 떠날 때 저장합니다.
@@ -41,15 +68,61 @@ export default function ViewerScreen() {
       pageRef.current = found.lastPage;
       updateEntry(found.id, { lastOpenedAt: Date.now() });
     });
+    loadViewerSources()
+      .then(({ lib, worker }) => {
+        if (alive) setHtml(buildViewerHtml(lib, worker));
+      })
+      .catch((e) => {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      });
     return () => {
       alive = false;
       updateEntry(id, { lastPage: pageRef.current });
     };
   }, [id]);
 
+  // WebView 준비와 PDF 데이터가 모두 있으면 한 번만 PDF를 넘깁니다.
+  useEffect(() => {
+    if (!entry || !webReady || opened) return;
+    let alive = true;
+    FileSystem.readAsStringAsync(entry.uri, { encoding: FileSystem.EncodingType.Base64 })
+      .then((b64) => {
+        if (!alive) return;
+        webRef.current?.injectJavaScript(`openPdf(${JSON.stringify(b64)}, ${entry.lastPage}); true;`);
+        setOpened(true);
+      })
+      .catch((e) => {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [entry, webReady, opened]);
+
   const goTo = (target: number) => {
     if (target < 1 || target > pageCount) return;
-    pdfRef.current?.setPage(target);
+    webRef.current?.injectJavaScript(`goToPage(${target}); true;`);
+  };
+
+  const onMessage = (event: { nativeEvent: { data: string } }) => {
+    let msg: WebMessage;
+    try {
+      msg = JSON.parse(event.nativeEvent.data) as WebMessage;
+    } catch {
+      return;
+    }
+    if (msg.type === 'ready') {
+      setWebReady(true);
+    } else if (msg.type === 'page') {
+      setPage(msg.page);
+      pageRef.current = msg.page;
+      if (msg.total !== pageCount) {
+        setPageCount(msg.total);
+        if (entry && entry.pageCount !== msg.total) updateEntry(entry.id, { pageCount: msg.total });
+      }
+    } else if (msg.type === 'error') {
+      setError(msg.message);
+    }
   };
 
   if (notFound) {
@@ -70,7 +143,7 @@ export default function ViewerScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <Stack.Screen options={{ title: entry.name, headerShown: barVisible }} />
+      <Stack.Screen options={{ title: entry.name }} />
 
       {error ? (
         <View style={styles.center}>
@@ -79,33 +152,25 @@ export default function ViewerScreen() {
             {error}
           </ThemedText>
         </View>
-      ) : (
-        <Pdf
-          ref={pdfRef}
-          source={{ uri: entry.uri }}
-          page={entry.lastPage}
-          enablePaging={false}
-          enableDoubleTapZoom
-          enableAntialiasing
-          fitPolicy={0}
-          minScale={1}
-          maxScale={5}
-          spacing={8}
-          style={[styles.pdf, { backgroundColor: theme.backgroundElement }]}
-          onLoadComplete={(numberOfPages) => {
-            setPageCount(numberOfPages);
-            if (entry.pageCount !== numberOfPages) updateEntry(entry.id, { pageCount: numberOfPages });
-          }}
-          onPageChanged={(current) => {
-            setPage(current);
-            pageRef.current = current;
-          }}
-          onPageSingleTap={() => setBarVisible((v) => !v)}
-          onError={(e) => setError(e instanceof Error ? e.message : String(e))}
+      ) : html ? (
+        <PdfWebView
+          ref={webRef}
+          originWhitelist={['*']}
+          source={{ html }}
+          javaScriptEnabled
+          domStorageEnabled
+          allowFileAccess
+          onMessage={onMessage}
+          onError={(e) => setError(e.nativeEvent.description)}
+          style={[styles.web, { backgroundColor: theme.backgroundElement }]}
         />
+      ) : (
+        <View style={styles.center}>
+          <ActivityIndicator />
+        </View>
       )}
 
-      {barVisible && pageCount > 0 && (
+      {pageCount > 0 && (
         <View
           style={[
             styles.bar,
@@ -144,7 +209,7 @@ export default function ViewerScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.four },
-  pdf: { flex: 1, width: '100%' },
+  web: { flex: 1, width: '100%' },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
