@@ -1,9 +1,9 @@
 import { Asset } from 'expo-asset';
 import * as FileSystem from 'expo-file-system/legacy';
 
-// metro.config.js에서 .mjs를 자산으로 등록했으므로 번들에 함께 들어갑니다.
-const libModule: number = require('../../assets/pdfjs/pdf.min.mjs');
-const workerModule: number = require('../../assets/pdfjs/pdf.worker.min.mjs');
+// metro.config.js에서 .txt를 자산으로 등록했으므로 JS로 실행되지 않고 번들에 텍스트로 들어갑니다.
+const libModule: number = require('../../assets/pdfjs/pdf.min.txt');
+const workerModule: number = require('../../assets/pdfjs/pdf.worker.min.txt');
 
 async function readAssetText(module: number): Promise<string> {
   const asset = Asset.fromModule(module);
