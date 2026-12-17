@@ -1,8 +1,8 @@
 /**
  * pdf.js 기반 뷰어 화면(HTML)을 만듭니다. WebView에 그대로 넣어 씁니다.
  *
- * - lib: pdf.js 라이브러리(pdf.min.mjs) 소스 텍스트
- * - worker: pdf.js 워커(pdf.worker.min.mjs) 소스 텍스트
+ * - lib: pdf.js 라이브러리(pdf.min.txt) 소스 텍스트
+ * - worker: pdf.js 워커(pdf.worker.min.txt) 소스 텍스트
  *
  * 앱 쪽에서 호출하는 전역 함수:
  *   openPdf(base64, page)  PDF 데이터를 열고 해당 쪽으로 이동
@@ -35,8 +35,11 @@ export function buildViewerHtml(lib: string, worker: string): string {
   .res { padding: 10px; border-bottom: 1px solid #333; font-size: 14px; }
   .res b { color: #8ab4f8; }
   #pages { padding: 56px 0 24px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  .page { background: #fff; }
+  .page { background: #fff; position: relative; }
   canvas { display: block; max-width: 100%; }
+  .hl-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; }
+  .hl { position: absolute; background: rgba(255, 230, 0, 0.4); }
+  .hl.cur { background: rgba(255, 140, 0, 0.6); }
 </style>
 </head>
 <body>
@@ -58,6 +61,10 @@ export function buildViewerHtml(lib: string, worker: string): string {
   let pageEls = [];
   let rendered = new Set();
   let results = [];
+  // 쪽 번호 -> 하이라이트 사각형 목록. 좌표는 쪽 크기에 대한 비율(0~1)입니다.
+  let pageHl = new Map();
+  // 지금 선택된 검색 결과의 번호(results의 mi). 선택 전이면 -1.
+  let currentIdx = -1;
   const pagesEl = document.getElementById('pages');
   const resultsEl = document.getElementById('results');
   const statusEl = document.getElementById('status');
@@ -86,6 +93,32 @@ export function buildViewerHtml(lib: string, worker: string): string {
     holder.style.height = (vp.height / dpr) + 'px';
     holder.replaceChildren(canvas);
     await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+    paintPage(n);
+  }
+
+  // 쪽 위에 검색 하이라이트를 그립니다. 선택된 결과는 주황색으로 표시합니다.
+  function paintPage(n) {
+    const el = pageEls[n - 1];
+    if (!el) return;
+    el.querySelector('.hl-layer')?.remove();
+    const rects = pageHl.get(n);
+    if (!rects || !el.querySelector('canvas')) return;
+    const layer = document.createElement('div');
+    layer.className = 'hl-layer';
+    for (const r of rects) {
+      const d = document.createElement('div');
+      d.className = r.mi === currentIdx ? 'hl cur' : 'hl';
+      d.style.left = (r.x * 100) + '%';
+      d.style.top = (r.y * 100) + '%';
+      d.style.width = (r.w * 100) + '%';
+      d.style.height = (r.h * 100) + '%';
+      layer.appendChild(d);
+    }
+    el.appendChild(layer);
+  }
+
+  function repaintAll() {
+    for (let n = 1; n <= pageEls.length; n++) paintPage(n);
   }
 
   const observer = new IntersectionObserver((entries) => {
@@ -144,38 +177,82 @@ export function buildViewerHtml(lib: string, worker: string): string {
     resultsEl.style.display = 'none';
   };
 
+  // 검색 결과를 골라 해당 쪽으로 가고, 그 결과를 주황색으로 강조합니다.
+  function selectResult(k) {
+    const r = results[k];
+    if (!r) return;
+    currentIdx = r.mi;
+    statusEl.textContent = (k + 1) + '/' + results.length;
+    repaintAll();
+    window.goToPage(r.page);
+  }
+
   async function search(query) {
     if (!doc) return;
     const needle = query.trim().toLowerCase();
     results = [];
+    pageHl = new Map();
+    currentIdx = -1;
     resultsEl.style.display = 'block';
     resultsEl.innerHTML = '';
-    if (!needle) { statusEl.textContent = ''; resultsEl.style.display = 'none'; return; }
+    if (!needle) {
+      statusEl.textContent = '';
+      resultsEl.style.display = 'none';
+      repaintAll();
+      return;
+    }
     for (let i = 1; i <= doc.numPages; i++) {
       statusEl.textContent = i + '/' + doc.numPages;
-      const tc = await (await doc.getPage(i)).getTextContent();
-      const text = tc.items.map((it) => it.str + (it.hasEOL ? '\\n' : '')).join('');
+      const pg = await doc.getPage(i);
+      const vp1 = pg.getViewport({ scale: 1 });
+      const W = vp1.width;
+      const H = vp1.height;
+      const tc = await pg.getTextContent();
+
+      // 각 텍스트 조각이 전체 문자열의 어디에 있는지와 화면상 위치를 기록합니다.
+      const items = [];
+      let text = '';
+      for (const it of tc.items) {
+        items.push({ start: text.length, str: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: it.height });
+        text += it.str + (it.hasEOL ? '\\n' : '');
+      }
+
       const lower = text.toLowerCase();
       let idx = lower.indexOf(needle);
-      let count = 0;
-      while (idx >= 0 && count < 5) {
-        results.push({ page: i, snip: text.slice(Math.max(0, idx - 25), idx + needle.length + 25).replace(/\\s+/g, ' ') });
-        idx = lower.indexOf(needle, idx + needle.length);
-        count++;
+      while (idx >= 0) {
+        const mi = results.length;
+        const end = idx + needle.length;
+        for (const it of items) {
+          const len = it.str.length;
+          const s = Math.max(idx, it.start) - it.start;
+          const e = Math.min(end, it.start + len) - it.start;
+          if (len === 0 || e <= s) continue;
+          // 글자 수에 비례해 폭을 나눠서, 일치한 글자 부분만 사각형으로 만듭니다.
+          const x0 = it.x + it.w * (s / len);
+          const x1 = it.x + it.w * (e / len);
+          const rect = { x: x0 / W, y: (H - (it.y + it.h)) / H, w: (x1 - x0) / W, h: it.h / H, mi };
+          const list = pageHl.get(i) || [];
+          list.push(rect);
+          pageHl.set(i, list);
+        }
+        results.push({ page: i, mi, snip: text.slice(Math.max(0, idx - 25), end + 25).replace(/\\s+/g, ' ') });
+        idx = lower.indexOf(needle, end);
       }
     }
     statusEl.textContent = results.length ? results.length + '건' : '없음';
+    repaintAll();
     if (!results.length) {
       resultsEl.innerHTML = '<div class="res">검색 결과가 없습니다.</div>';
       return;
     }
-    for (const r of results) {
+    // 목록은 앞의 200건만 보여줍니다. 하이라이트는 전부 표시됩니다.
+    results.slice(0, 200).forEach((r, k) => {
       const div = document.createElement('div');
       div.className = 'res';
       div.innerHTML = '<b>' + r.page + '쪽</b> · ' + escapeHtml(r.snip);
-      div.onclick = () => window.goToPage(r.page);
+      div.onclick = () => selectResult(k);
       resultsEl.appendChild(div);
-    }
+    });
   }
 
   function escapeHtml(s) {

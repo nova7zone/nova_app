@@ -1,5 +1,7 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
+import { Alert } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type ViewStyle, type StyleProp } from 'react-native';
@@ -11,9 +13,11 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { getEntry, updateEntry, type PdfEntry } from '@/lib/library';
+import { PdfEditDialog, type EditSubmit } from '@/components/pdf-edit-dialog';
+import { getEntry, loadLibrary, saveEditedEntry, updateEntry, type PdfEntry } from '@/lib/library';
 import { buildViewerHtml } from '@/lib/pdf-viewer-html';
 import { loadViewerSources } from '@/lib/pdf-viewer-assets';
+import { editPdf } from '@/lib/pdf-edit';
 
 type WebViewHandle = { injectJavaScript: (script: string) => void };
 
@@ -51,6 +55,9 @@ export default function ViewerScreen() {
   const [pageCount, setPageCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [jumpOpen, setJumpOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
+  const [candidates, setCandidates] = useState<PdfEntry[]>([]);
 
   // 마지막으로 본 페이지를 기억해 두었다가 화면을 떠날 때 저장합니다.
   const pageRef = useRef(1);
@@ -102,6 +109,44 @@ export default function ViewerScreen() {
   const goTo = (target: number) => {
     if (target < 1 || target > pageCount) return;
     webRef.current?.injectJavaScript(`goToPage(${target}); true;`);
+  };
+
+  const openEdit = async () => {
+    if (!entry) return;
+    const all = await loadLibrary();
+    setCandidates(all.filter((e) => e.id !== entry.id));
+    setEditOpen(true);
+  };
+
+  // 지우기·추가를 적용해 새 파일로 저장합니다. 원본은 건드리지 않습니다.
+  const runEdit = async (req: EditSubmit) => {
+    if (!entry) return;
+    if (!req.deleteSpec.trim() && !req.source) {
+      Alert.alert('변경할 내용이 없습니다', '지울 쪽을 적거나 가져올 PDF를 고르세요.');
+      return;
+    }
+    setEditBusy(true);
+    try {
+      const srcBytes = new Uint8Array(await new File(entry.uri).arrayBuffer());
+      const insert = req.source
+        ? {
+            bytes: new Uint8Array(await new File(req.source.uri).arrayBuffer()),
+            spec: req.insertSpec,
+            after: page,
+          }
+        : undefined;
+      const out = await editPdf(srcBytes, { deleteSpec: req.deleteSpec, insert });
+      const saved = await saveEditedEntry(entry, out);
+      setEditOpen(false);
+      Alert.alert('새 파일로 저장했습니다', saved.name, [
+        { text: '닫기', style: 'cancel' },
+        { text: '열기', onPress: () => router.replace({ pathname: '/viewer/[id]', params: { id: saved.id } }) },
+      ]);
+    } catch (e) {
+      Alert.alert('저장하지 못했습니다', e instanceof Error ? e.message : String(e));
+    } finally {
+      setEditBusy(false);
+    }
   };
 
   const onMessage = (event: { nativeEvent: { data: string } }) => {
@@ -193,8 +238,21 @@ export default function ViewerScreen() {
           <Pressable onPress={() => goTo(pageCount)} style={styles.barButton} hitSlop={8}>
             <ThemedText>⏭</ThemedText>
           </Pressable>
+          <Pressable onPress={openEdit} style={styles.barButton} hitSlop={8}>
+            <ThemedText>✎</ThemedText>
+          </Pressable>
         </View>
       )}
+
+      <PdfEditDialog
+        visible={editOpen}
+        currentPage={page}
+        pageCount={pageCount}
+        candidates={candidates}
+        busy={editBusy}
+        onClose={() => setEditOpen(false)}
+        onSubmit={runEdit}
+      />
 
       <PageJumpDialog
         visible={jumpOpen}

@@ -118,6 +118,36 @@ async function addEntry(source: SourceInfo, copy: (target: File) => Promise<void
   return entry;
 }
 
+/**
+ * 편집한 PDF를 새 항목으로 저장합니다. 원본은 그대로 둡니다.
+ * 이름은 "원래 이름 (편집).pdf"입니다. 같은 이름이 있어도 항상 새 파일을 만듭니다.
+ */
+export async function saveEditedEntry(base: PdfEntry, bytes: Uint8Array): Promise<PdfEntry> {
+  const entries = await loadLibrary();
+  ensureStorage();
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const target = new File(pdfDir, `${id}.pdf`);
+  target.create({ intermediates: true });
+  await target.write(bytes);
+
+  const now = Date.now();
+  const stem = (base.customName ?? base.name).replace(/\.pdf$/i, '');
+  const name = `${stem} (편집).pdf`;
+  const entry: PdfEntry = {
+    id,
+    name,
+    sourceName: name,
+    uri: target.uri,
+    size: bytes.byteLength,
+    addedAt: now,
+    lastOpenedAt: now,
+    lastPage: 1,
+    pageCount: null,
+  };
+  await saveLibrary([entry, ...entries]);
+  return entry;
+}
+
 /** 저장소 탐색기에서 고른 파일(절대 경로)을 가져옵니다. */
 export async function importPdf(source: { path: string; name: string; size: number }): Promise<PdfEntry> {
   return addEntry({ sourcePath: source.path, sourceName: source.name, size: source.size }, async (target) => {
