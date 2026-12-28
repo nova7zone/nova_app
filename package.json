@@ -12,7 +12,8 @@
     "pdf": "npm run start -w nova-pdf-viewer",
     "pdf:lint": "npm run lint -w nova-pdf-viewer",
     "pdf:typecheck": "npm run typecheck -w nova-pdf-viewer",
-    "release:pdf": "node scripts/release.mjs nova-pdf-viewer"
+    "release:pdf": "node scripts/release.mjs nova-pdf-viewer",
+    "release:desktop": "node scripts/release-desktop.mjs"
   },
   "devDependencies": {
     "qrcode": "^1.5.4"

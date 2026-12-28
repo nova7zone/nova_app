@@ -17,7 +17,9 @@ nova_app/
 
 ## 규칙
 
-- 대상 플랫폼은 **Android만**입니다. iOS 전용 설정이나 코드는 추가하지 않습니다.
+- 대상 플랫폼은 **Android**와 **Windows**입니다. iOS 전용 설정이나 코드는 추가하지 않습니다.
+  - Android 앱: Expo (`apps/nova-pdf-viewer`)
+  - Windows 앱: Tauri 2 (`apps/nova-pdf-desktop`). 프론트엔드는 Vite + TypeScript, 네이티브는 `src-tauri/`입니다.
 - 각 앱의 `app.json`에는 `"platforms": ["android"]`를 두고 `web` 설정(특히 `"output": "server"`)을 넣지 않습니다. 넣으면 EAS 빌드의 JS 번들 단계에서 서버용 번들을 만들다가 네이티브 모듈 오류(`__fbBatchedBridgeConfig is not set`)로 실패합니다.
 - 패키지 매니저는 **npm workspaces**입니다. 의존성 추가는 앱 폴더에서 `npx expo install <package>`로 합니다.
 - 루트 `npm install` 한 번으로 모든 앱의 의존성이 설치됩니다. 앱 폴더 안에 `package-lock.json`이나 `node_modules`를 따로 만들지 않습니다.
@@ -37,6 +39,7 @@ nova_app/
 | `npm run release -- <slug> --skip-build` | 빌드 없이 마지막 성공 빌드만 Drive에 반영 |
 | `npm run release:pdf` | `npm run release -- nova-pdf-viewer` 단축 명령 |
 | `npm run qr -- <slug> <Drive 파일 링크>` | Drive APK를 가리키는 QR 생성 (`docs/qr/`, Drive `nova_app/<slug>/` 폴더), 파일 ID를 `release.config.json`에 기록 |
+| `npm run release:desktop` | Windows 설치 파일(NSIS)을 로컬에서 빌드 → Drive `nova_app/nova-pdf-desktop/nova-pdf-desktop-setup.exe`에 덮어쓰기, `version.json` 갱신. 빌드에 Rust와 Visual Studio C++ 빌드 도구가 필요합니다 |
 | `npm run new-app -- <slug> "<표시 이름>"` | `templates/expo-app`으로 `apps/<slug>` 생성 |
 
 - Drive 폴더 경로와 앱별 Drive 파일 ID는 `release.config.json`에 있습니다.
