@@ -1,6 +1,6 @@
 {
   "name": "nova-pdf-desktop",
-  "version": "1.0.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
   "dependencies": {
     "@tauri-apps/api": "^2.1.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",
+    "@tauri-apps/plugin-http": "^2.10.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38"
   },

@@ -1,6 +1,6 @@
 [package]
 name = "nova-pdf-desktop"
-version = "1.0.1"
+version = "0.1.1"
 description = "Nova PDF for Windows"
 edition = "2021"
 
@@ -14,3 +14,4 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-http = "2"

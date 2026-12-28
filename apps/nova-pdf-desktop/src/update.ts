@@ -1,12 +1,15 @@
+import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
+
 /** 이 Windows 앱의 버전. 릴리스할 때 tauri.conf.json과 같이 올립니다. */
-export const APP_VERSION = '1.0.1';
-export const APP_VERSION_CODE = 2;
+export const APP_VERSION = '0.1.1';
+export const APP_VERSION_CODE = 3;
 
 /**
  * Drive에 올린 desktop version.json의 공유 주소.
  * 비어 있으면 업데이트 확인은 설정이 필요하다는 안내만 보여줍니다.
  */
-export const VERSION_URL = '';
+export const VERSION_URL =
+  'https://drive.google.com/uc?export=download&id=1XTaItZsycj0FfjR1rlcQ5ghp3VBRjCby';
 
 export type RemoteVersion = {
   slug: string;
@@ -23,7 +26,8 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
   if (!VERSION_URL) {
     throw new Error('업데이트 정보 주소가 아직 설정되지 않았습니다. update.ts의 VERSION_URL을 넣어 주세요.');
   }
-  const res = await fetch(VERSION_URL, { cache: 'no-store' });
+  // 웹 화면의 fetch는 CORS에 막히므로 Tauri HTTP 플러그인으로 요청합니다.
+  const res = await tauriFetch(VERSION_URL);
   if (!res.ok) throw new Error(`업데이트 정보를 받지 못했습니다 (HTTP ${res.status})`);
   const text = await res.text();
   let remote: RemoteVersion;
