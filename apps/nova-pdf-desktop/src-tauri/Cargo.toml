@@ -1,6 +1,6 @@
 [package]
 name = "nova-pdf-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "Nova PDF for Windows"
 edition = "2021"
 

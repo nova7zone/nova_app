@@ -406,4 +406,15 @@ function openEditDialog() {
   dlg.showModal();
 }
 
-renderHome();
+// 탐색기에서 PDF로 열었다면 그 파일을 바로 엽니다. 아니면 목록 화면을 보여줍니다.
+async function start() {
+  renderHome();
+  try {
+    const launched = await invoke<string | null>('launch_file');
+    if (launched) await openPath(launched);
+  } catch {
+    // 인자를 읽지 못해도 목록 화면은 그대로 씁니다.
+  }
+}
+
+void start();
