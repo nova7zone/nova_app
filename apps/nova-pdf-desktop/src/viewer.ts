@@ -17,24 +17,55 @@ export class PdfViewer {
   hits: SearchHit[] = [];
   onPageChange: ((page: number, total: number) => void) | null = null;
 
-  private scale = 1;
+  /** 확대 비율이 바뀔 때 호출됩니다. 1 = 창 너비에 맞춘 크기(100%). */
+  onZoomChange: ((zoom: number) => void) | null = null;
+
+  static readonly MIN_ZOOM = 0.5;
+  static readonly MAX_ZOOM = 3;
+  /** 캔버스 한 장의 최대 픽셀 수. 확대해도 메모리가 폭주하지 않게 해상도를 낮춥니다. */
+  private static readonly MAX_CANVAS_PIXELS = 16_000_000;
+
+  private fitScale = 1;
+  private zoom = 1;
   private pageEls: HTMLDivElement[] = [];
+  /** 쪽별 원래 크기(배율 1). 쪽 크기가 달라도 확대 후 자리 높이를 맞추는 데 씁니다. */
+  private dims = new Map<number, { w: number; h: number }>();
   private rendered = new Set<number>();
   private pageHl = new Map<number, Rect[]>();
   private currentIdx = -1;
   private observer: IntersectionObserver;
   private lastReported = 0;
 
+  private get scale(): number {
+    return this.fitScale * this.zoom;
+  }
+
+  get zoomLevel(): number {
+    return this.zoom;
+  }
+
   constructor(private container: HTMLElement) {
     this.observer = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
-          if (e.isIntersecting) void this.renderPage(Number((e.target as HTMLElement).dataset.n));
+          const n = Number((e.target as HTMLElement).dataset.n);
+          if (e.isIntersecting) void this.renderPage(n);
+          else this.unloadPage(n);
         }
       },
-      { root: container, rootMargin: '300% 0px' },
+      { root: container, rootMargin: '150% 0px' },
     );
     container.addEventListener('scroll', () => this.reportPage(), { passive: true });
+    // Ctrl + 마우스 휠로 확대·축소합니다. 브라우저 기본 확대는 막습니다.
+    container.addEventListener(
+      'wheel',
+      (e) => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        this.setZoom(this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+      },
+      { passive: false },
+    );
   }
 
   async open(bytes: Uint8Array, page = 1): Promise<void> {
@@ -42,18 +73,18 @@ export class PdfViewer {
     this.doc = await pdfjs.getDocument({ data: bytes }).promise;
     const first = await this.doc.getPage(1);
     const base = first.getViewport({ scale: 1 });
+    this.dims.set(1, { w: base.width, h: base.height });
     // 창 너비에 맞춥니다. 쪽마다 크기가 달라도 그릴 때 실제 크기로 다시 잡습니다.
-    this.scale = Math.max(0.2, (this.container.clientWidth - 32) / base.width);
-    const w = base.width * this.scale;
-    const h = base.height * this.scale;
+    this.fitScale = Math.max(0.2, (this.container.clientWidth - 32) / base.width);
+    this.zoom = 1;
+    this.onZoomChange?.(1);
     for (let i = 1; i <= this.doc.numPages; i++) {
       const el = document.createElement('div');
       el.className = 'pdf-page';
       el.dataset.n = String(i);
-      el.style.width = `${w}px`;
-      el.style.height = `${h}px`;
       this.container.appendChild(el);
       this.pageEls.push(el);
+      this.sizePage(i);
       this.observer.observe(el);
     }
     this.goTo(page, true);
@@ -64,11 +95,63 @@ export class PdfViewer {
     this.container.replaceChildren();
     this.doc = null;
     this.pageEls = [];
+    this.dims = new Map();
     this.rendered = new Set();
     this.pageHl = new Map();
     this.hits = [];
     this.currentIdx = -1;
     this.lastReported = 0;
+  }
+
+  /** 쪽 자리(빈 상자)의 크기를 현재 배율에 맞춥니다. 아직 모르는 쪽은 첫 쪽 크기를 씁니다. */
+  private sizePage(n: number) {
+    const d = this.dims.get(n) ?? this.dims.get(1);
+    const el = this.pageEls[n - 1];
+    if (!d || !el) return;
+    el.style.width = `${d.w * this.scale}px`;
+    el.style.height = `${d.h * this.scale}px`;
+  }
+
+  /** 화면에서 멀어진 쪽의 그림을 비워 메모리를 아낍니다. 자리 크기는 그대로 둡니다. */
+  private unloadPage(n: number) {
+    if (!this.rendered.has(n)) return;
+    this.rendered.delete(n);
+    this.pageEls[n - 1]?.replaceChildren();
+  }
+
+  /** 확대 비율을 바꿉니다(1 = 창 너비 맞춤). 보던 위치는 유지합니다. */
+  setZoom(next: number) {
+    if (!this.doc) return;
+    const z = Math.min(PdfViewer.MAX_ZOOM, Math.max(PdfViewer.MIN_ZOOM, next));
+    if (Math.abs(z - this.zoom) < 0.001) return;
+
+    // 모든 쪽이 같은 비율로 커지므로, 스크롤 위치를 전체 높이에 대한 비율로 기억했다가 되돌립니다.
+    const c = this.container;
+    const ratio = c.scrollHeight > 0 ? c.scrollTop / c.scrollHeight : 0;
+
+    this.zoom = z;
+    this.rendered = new Set();
+    this.pageEls.forEach((el, i) => {
+      el.replaceChildren();
+      this.sizePage(i + 1);
+      // 다시 관찰해야 화면 안의 쪽이 새 배율로 다시 그려집니다.
+      this.observer.unobserve(el);
+      this.observer.observe(el);
+    });
+    c.scrollTop = ratio * c.scrollHeight;
+    this.onZoomChange?.(z);
+  }
+
+  zoomIn() {
+    this.setZoom(this.zoom * 1.25);
+  }
+
+  zoomOut() {
+    this.setZoom(this.zoom / 1.25);
+  }
+
+  zoomReset() {
+    this.setZoom(1);
   }
 
   get pageCount(): number {
@@ -83,17 +166,32 @@ export class PdfViewer {
   private async renderPage(n: number) {
     if (!this.doc || this.rendered.has(n)) return;
     this.rendered.add(n);
+    const scaleAtStart = this.scale;
     const page = await this.doc.getPage(n);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const vp = page.getViewport({ scale: this.scale * dpr });
+    const base = page.getViewport({ scale: 1 });
+    this.dims.set(n, { w: base.width, h: base.height });
+
+    // 화면 크기(CSS px). 확대해도 이 크기는 배율을 그대로 따릅니다.
+    const cssW = base.width * scaleAtStart;
+    const cssH = base.height * scaleAtStart;
+    // 선명도를 위해 해상도를 높이되, 캔버스가 너무 커지면 낮춥니다.
+    const dpr = Math.min(
+      window.devicePixelRatio || 1,
+      2,
+      Math.sqrt(PdfViewer.MAX_CANVAS_PIXELS / (cssW * cssH)),
+    );
+    const vp = page.getViewport({ scale: scaleAtStart * dpr });
     const canvas = document.createElement('canvas');
-    canvas.width = Math.floor(vp.width);
-    canvas.height = Math.floor(vp.height);
-    canvas.style.width = `${vp.width / dpr}px`;
-    canvas.style.height = `${vp.height / dpr}px`;
+    canvas.width = Math.max(1, Math.floor(vp.width));
+    canvas.height = Math.max(1, Math.floor(vp.height));
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+
+    // 그리는 동안 확대 비율이 바뀌었거나 쪽이 비워졌으면 이 결과는 버립니다.
+    if (scaleAtStart !== this.scale || !this.rendered.has(n)) return;
     const holder = this.pageEls[n - 1];
-    holder.style.width = `${vp.width / dpr}px`;
-    holder.style.height = `${vp.height / dpr}px`;
+    holder.style.width = `${cssW}px`;
+    holder.style.height = `${cssH}px`;
     holder.replaceChildren(canvas);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;

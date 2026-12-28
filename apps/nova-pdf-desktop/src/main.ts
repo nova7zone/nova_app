@@ -20,6 +20,7 @@ import { PdfViewer } from './viewer';
 const app = document.getElementById('app') as HTMLDivElement;
 
 let viewer: PdfViewer | null = null;
+let zoomKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 let currentName = '';
 let currentBytes: Uint8Array | null = null;
 let curPage = 1;
@@ -37,6 +38,19 @@ function h<K extends keyof HTMLElementTagNameMap>(
   }
   node.append(...children);
   return node;
+}
+
+// 고정된 SVG 문자열이라 사용자 입력이 섞이지 않습니다.
+const ICON_PRINT =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><rect x="7" y="14" width="10" height="7"/></svg>';
+const ICON_EDIT =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+
+/** 아이콘만 보이는 버튼. 마우스를 올리면 이름이 툴팁으로 보입니다. */
+function iconButton(label: string, svg: string): HTMLButtonElement {
+  const b = h('button', { class: 'icon', title: label, 'aria-label': label });
+  b.innerHTML = svg;
+  return b;
 }
 
 function errText(e: unknown): string {
@@ -169,8 +183,8 @@ async function showViewer(path: string, bytes: Uint8Array, startPage?: number) {
 
   const back = h('button', { class: 'icon', title: '목록으로' }, '←');
   back.addEventListener('click', () => renderHome());
-  const printBtn = h('button', {}, '인쇄');
-  const editBtn = h('button', {}, '편집');
+  const printBtn = iconButton('인쇄', ICON_PRINT);
+  const editBtn = iconButton('편집', ICON_EDIT);
   const top = h(
     'header',
     { class: 'top' },
@@ -189,6 +203,9 @@ async function showViewer(path: string, bytes: Uint8Array, startPage?: number) {
   const nextBtn = h('button', {}, '▶');
   const pageInput = h('input', { type: 'number', min: '1', class: 'page-input' });
   const totalLabel = h('span', { class: 'muted' });
+  const zoomOutBtn = h('button', { title: '축소 (Ctrl + -)', 'aria-label': '축소' }, '−');
+  const zoomLabel = h('button', { class: 'zoom-label', title: '창 너비에 맞춤 (Ctrl + 0)' }, '100%');
+  const zoomInBtn = h('button', { title: '확대 (Ctrl + +)', 'aria-label': '확대' }, '+');
   const toolbar = h(
     'div',
     { class: 'toolbar' },
@@ -197,6 +214,10 @@ async function showViewer(path: string, bytes: Uint8Array, startPage?: number) {
     clearBtn,
     hitLabel,
     h('span', { class: 'spacer' }),
+    zoomOutBtn,
+    zoomLabel,
+    zoomInBtn,
+    h('span', { class: 'sep' }),
     prevBtn,
     pageInput,
     totalLabel,
@@ -216,6 +237,30 @@ async function showViewer(path: string, bytes: Uint8Array, startPage?: number) {
     totalLabel.textContent = `/ ${total}`;
     updateRecent(path, { lastPage: p, pageCount: total });
   };
+
+  v.onZoomChange = (z) => {
+    zoomLabel.textContent = `${Math.round(z * 100)}%`;
+  };
+  zoomOutBtn.addEventListener('click', () => v.zoomOut());
+  zoomInBtn.addEventListener('click', () => v.zoomIn());
+  zoomLabel.addEventListener('click', () => v.zoomReset());
+
+  // Ctrl + + / - / 0. 뷰어 화면이 떠 있는 동안에만 동작하도록 이전 핸들러는 지웁니다.
+  if (zoomKeyHandler) document.removeEventListener('keydown', zoomKeyHandler);
+  zoomKeyHandler = (e: KeyboardEvent) => {
+    if (!e.ctrlKey || viewer !== v) return;
+    if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      v.zoomIn();
+    } else if (e.key === '-') {
+      e.preventDefault();
+      v.zoomOut();
+    } else if (e.key === '0') {
+      e.preventDefault();
+      v.zoomReset();
+    }
+  };
+  document.addEventListener('keydown', zoomKeyHandler);
 
   const runSearch = async () => {
     const q = searchInput.value;

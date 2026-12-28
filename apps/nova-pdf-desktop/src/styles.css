@@ -29,40 +29,42 @@ button, input {
 button {
   background: var(--panel-2);
   border: 0;
-  border-radius: 6px;
-  padding: 8px 12px;
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 13px;
   cursor: pointer;
 }
 button:hover { filter: brightness(1.15); }
 button.primary { background: var(--accent); color: #fff; font-weight: 600; }
-button.icon { background: transparent; font-size: 18px; padding: 6px 10px; }
+button.icon { background: transparent; font-size: 16px; padding: 4px 8px; display: inline-flex; align-items: center; justify-content: center; }
 
 input {
   background: var(--panel);
   border: 1px solid #444;
-  border-radius: 6px;
-  padding: 8px 10px;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 13px;
   min-width: 0;
 }
 
 .top {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 6px;
+  padding: 4px 8px;
   background: #111;
   border-bottom: 1px solid #222;
   position: relative;
   z-index: 3;
 }
-.title { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60vw; }
+.title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60vw; }
 .spacer { flex: 1; }
 .muted { color: var(--muted); font-size: 13px; }
 
 .menu {
   position: absolute;
-  top: 48px;
-  left: 8px;
+  top: 34px;
+  left: 6px;
   background: var(--panel);
   border: 1px solid #333;
   border-radius: 8px;
@@ -73,11 +75,11 @@ input {
   overflow: hidden;
 }
 .menu[hidden] { display: none; }
-.menu button { background: transparent; text-align: left; border-radius: 0; padding: 12px 14px; }
+.menu button { background: transparent; text-align: left; border-radius: 0; padding: 8px 12px; }
 .menu button:hover { background: var(--panel-2); }
 
-.home { padding: 16px; overflow: auto; flex: 1; }
-.home h2 { font-size: 15px; color: var(--muted); margin: 8px 4px 12px; font-weight: 600; }
+.home { padding: 12px; overflow: auto; flex: 1; }
+.home h2 { font-size: 13px; color: var(--muted); margin: 8px 4px 12px; font-weight: 600; }
 
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .row {
@@ -97,37 +99,38 @@ input {
   gap: 4px;
   background: transparent;
   text-align: left;
-  padding: 12px 14px;
+  padding: 8px 12px;
 }
 .row-main:hover { background: var(--panel-2); border-radius: 12px; }
-.row-name { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.row-meta { color: var(--muted); font-size: 13px; }
+.row-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.row-meta { color: var(--muted); font-size: 12px; }
 .row-del { background: transparent; color: var(--muted); padding: 6px 8px; }
 .empty { color: var(--muted); text-align: center; padding: 32px 0; list-style: none; }
 
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 4px;
+  padding: 3px 8px;
   background: #111;
   border-bottom: 1px solid #222;
   flex-wrap: wrap;
 }
-.search { width: 220px; }
-.page-input { width: 64px; text-align: center; }
+.search { width: 180px; }
+.page-input { width: 48px; text-align: center; }
 
 .results {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 40vh;
-  overflow: auto;
+  /* 한 줄 24px 기준 8줄. 나머지는 스크롤로 봅니다. */
+  max-height: 192px;
+  overflow-y: auto;
   background: var(--panel);
   border-bottom: 1px solid #333;
 }
 .results[hidden] { display: none; }
-.res { display: block; width: 100%; text-align: left; border-radius: 0; background: transparent; font-size: 14px; }
+.res { display: block; width: 100%; height: 24px; line-height: 16px; padding: 4px 10px; text-align: left; border-radius: 0; background: transparent; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .res:hover { background: var(--panel-2); }
 .res b { color: #8ab4f8; }
 
@@ -138,12 +141,13 @@ input {
   padding: 12px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
 }
 .pdf-page {
   position: relative;
   background: #fff;
-  margin-bottom: 12px;
+  /* 좌우 auto: 창보다 좁으면 가운데, 확대로 넘치면 왼쪽부터 보이게 합니다. */
+  margin: 0 auto 12px;
   flex-shrink: 0;
 }
 .pdf-page canvas { display: block; }
@@ -169,3 +173,6 @@ input {
 .dlg input { color: var(--text); }
 .dlg-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .row-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.zoom-label { min-width: 52px; text-align: center; }
+.sep { width: 1px; height: 18px; background: #333; margin: 0 4px; }

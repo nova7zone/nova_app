@@ -1,6 +1,6 @@
 /** 이 Windows 앱의 버전. 릴리스할 때 tauri.conf.json과 같이 올립니다. */
-export const APP_VERSION = '1.0.0';
-export const APP_VERSION_CODE = 1;
+export const APP_VERSION = '1.0.1';
+export const APP_VERSION_CODE = 2;
 
 /**
  * Drive에 올린 desktop version.json의 공유 주소.

@@ -3,7 +3,12 @@ import { defineConfig } from 'vite';
 // Tauri가 frontendDist(dist)를 읽어 앱 창에 띄웁니다.
 export default defineConfig({
   clearScreen: false,
-  server: { port: 1420, strictPort: true },
+  server: {
+    port: 1420,
+    strictPort: true,
+    // Rust 빌드 폴더(target)는 컴파일 중에 잠겨서 감시하면 EBUSY 오류가 납니다.
+    watch: { ignored: ['**/src-tauri/**'] },
+  },
   build: {
     outDir: 'dist',
     target: 'es2022',
