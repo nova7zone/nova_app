@@ -11,8 +11,20 @@ export type SearchHit = { page: number; mi: number; snip: string };
 
 type TextItemLike = { str: string; hasEOL: boolean; transform: number[]; width: number; height: number };
 
+/** 암호 입력을 취소해서 PDF를 열지 못했을 때 던집니다. */
+export class PasswordCancelledError extends Error {
+  constructor() {
+    super('암호 입력을 취소했습니다.');
+    this.name = 'PasswordCancelledError';
+  }
+}
+
 /** 스크롤되는 쪽 목록을 그리고, 검색 결과를 하이라이트합니다. */
 export class PdfViewer {
+  private cancelled = false;
+  /** close()가 불릴 때마다 올라갑니다. 열기 도중에 닫혔는지 알아내는 데 씁니다. */
+  private generation = 0;
+  private loadingTask: ReturnType<typeof pdfjs.getDocument> | null = null;
   doc: PDFDocumentProxy | null = null;
   hits: SearchHit[] = [];
   onPageChange: ((page: number, total: number) => void) | null = null;
@@ -68,9 +80,57 @@ export class PdfViewer {
     );
   }
 
-  async open(bytes: Uint8Array, page = 1): Promise<void> {
+  /** 암호가 필요했던 PDF인지. 이런 PDF는 편집(pdf-lib)을 할 수 없습니다. */
+  encrypted = false;
+
+  /**
+   * PDF를 엽니다. 암호가 필요하면 askPassword를 호출해 입력을 받습니다.
+   * askPassword가 null을 돌려주면(취소) PasswordCancelledError를 던집니다.
+   */
+  async open(
+    bytes: Uint8Array,
+    page = 1,
+    askPassword?: (wrong: boolean) => Promise<string | null>,
+  ): Promise<void> {
     this.close();
-    this.doc = await pdfjs.getDocument({ data: bytes }).promise;
+    this.encrypted = false;
+    // 열기가 끝나기 전에 close()가 불리면 이 번호가 달라져서, 이후 단계를 멈춥니다.
+    const gen = this.generation;
+    // pdf.js는 넘겨받은 배열을 워커로 이동시켜 원본이 비워지므로, 복사본을 넘깁니다.
+    const task = pdfjs.getDocument({ data: bytes.slice() });
+    this.loadingTask = task;
+    task.onPassword = (updatePassword: (password: string) => void, reason: number) => {
+      this.encrypted = true;
+      if (!askPassword) {
+        void task.destroy();
+        return;
+      }
+      // reason: 1 = 암호 필요, 2 = 암호가 틀림
+      void askPassword(reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD).then((pw) => {
+        if (pw === null) {
+          this.cancelled = true;
+          void task.destroy();
+        } else {
+          updatePassword(pw);
+        }
+      });
+    };
+    this.cancelled = false;
+    let loaded: PDFDocumentProxy;
+    try {
+      loaded = await task.promise;
+    } catch (e) {
+      // 탭을 닫아서 취소된 경우와 암호 입력을 취소한 경우 모두 "취소"로 다룹니다.
+      if (this.cancelled || gen !== this.generation) throw new PasswordCancelledError();
+      throw e;
+    }
+    this.loadingTask = null;
+    if (gen !== this.generation) {
+      // 로딩 중에 닫혔다면 읽어 온 문서를 바로 버립니다.
+      void loaded.destroy();
+      throw new PasswordCancelledError();
+    }
+    this.doc = loaded;
     const first = await this.doc.getPage(1);
     const base = first.getViewport({ scale: 1 });
     this.dims.set(1, { w: base.width, h: base.height });
@@ -91,6 +151,11 @@ export class PdfViewer {
   }
 
   close() {
+    this.generation++;
+    // 아직 읽는 중이면 취소하고, 열려 있던 문서는 pdf.js 워커의 메모리까지 해제합니다.
+    void this.loadingTask?.destroy();
+    this.loadingTask = null;
+    void this.doc?.destroy();
     this.observer.disconnect();
     this.container.replaceChildren();
     this.doc = null;

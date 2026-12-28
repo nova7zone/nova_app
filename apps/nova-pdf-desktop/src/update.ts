@@ -1,8 +1,8 @@
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 
 /** 이 Windows 앱의 버전. 릴리스할 때 tauri.conf.json과 같이 올립니다. */
-export const APP_VERSION = '0.1.2';
-export const APP_VERSION_CODE = 4;
+export const APP_VERSION = '0.1.3';
+export const APP_VERSION_CODE = 5;
 
 /**
  * Drive에 올린 desktop version.json의 공유 주소.

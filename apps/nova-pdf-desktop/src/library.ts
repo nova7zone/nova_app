@@ -24,6 +24,12 @@ function saveRecent(list: RecentItem[]) {
   localStorage.setItem(KEY, JSON.stringify(list));
 }
 
+/** Windows 경로는 대소문자와 구분자(\ 와 /)를 구분하지 않으므로, 같은 파일인지 비교할 때 맞춥니다. */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => p.replace(/\//g, '\\').toLowerCase();
+  return norm(a) === norm(b);
+}
+
 export function basename(path: string): string {
   return path.split(/[\\/]/).pop() || path;
 }
@@ -31,7 +37,7 @@ export function basename(path: string): string {
 /** 파일을 열 때 목록 맨 위로 올립니다. 같은 경로면 기존 기록(마지막 쪽)을 이어 씁니다. */
 export function touchRecent(path: string, size: number): RecentItem {
   const list = loadRecent();
-  const found = list.find((e) => e.path === path);
+  const found = list.find((e) => samePath(e.path, path));
   const item: RecentItem = {
     path,
     name: basename(path),
@@ -40,16 +46,16 @@ export function touchRecent(path: string, size: number): RecentItem {
     pageCount: found?.pageCount ?? null,
     lastOpenedAt: Date.now(),
   };
-  saveRecent([item, ...list.filter((e) => e.path !== path)]);
+  saveRecent([item, ...list.filter((e) => !samePath(e.path, path))]);
   return item;
 }
 
 export function updateRecent(path: string, patch: Partial<RecentItem>) {
-  saveRecent(loadRecent().map((e) => (e.path === path ? { ...e, ...patch } : e)));
+  saveRecent(loadRecent().map((e) => (samePath(e.path, path) ? { ...e, ...patch } : e)));
 }
 
 export function removeRecent(path: string) {
-  saveRecent(loadRecent().filter((e) => e.path !== path));
+  saveRecent(loadRecent().filter((e) => !samePath(e.path, path)));
 }
 
 export function formatSize(bytes: number): string {

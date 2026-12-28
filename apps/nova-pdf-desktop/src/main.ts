@@ -1,5 +1,7 @@
 import './styles.css';
+import './tabs.css';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { message, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 
 import {
@@ -8,6 +10,7 @@ import {
   formatSize,
   loadRecent,
   removeRecent,
+  samePath,
   touchRecent,
   updateRecent,
   type RecentItem,
@@ -15,15 +18,9 @@ import {
 import { editPdf, parsePageSpec } from './pdf-edit';
 import { printPages } from './print';
 import { APP_VERSION, checkForUpdate } from './update';
-import { PdfViewer } from './viewer';
+import { PasswordCancelledError, PdfViewer } from './viewer';
 
 const app = document.getElementById('app') as HTMLDivElement;
-
-let viewer: PdfViewer | null = null;
-let zoomKeyHandler: ((e: KeyboardEvent) => void) | null = null;
-let currentName = '';
-let currentBytes: Uint8Array | null = null;
-let curPage = 1;
 
 /** 태그와 속성, 자식을 받아 요소를 만듭니다. 파일 이름은 textContent로만 넣습니다. */
 function h<K extends keyof HTMLElementTagNameMap>(
@@ -65,13 +62,82 @@ async function writeBytes(path: string, bytes: Uint8Array): Promise<void> {
   await invoke('write_file', { path, bytes: Array.from(bytes) });
 }
 
-function teardown() {
-  viewer?.close();
-  viewer = null;
-  currentBytes = null;
+// ---------- 탭 상태 ----------
+
+type Tab = {
+  id: number;
+  path: string;
+  name: string;
+  bytes: Uint8Array;
+  viewer: PdfViewer;
+  pane: HTMLDivElement;
+  tabEl: HTMLDivElement;
+  page: number;
+  /** 사용자가 탭을 닫았는지. 열기가 끝나기 전에 닫은 경우를 구분하는 데 씁니다. */
+  closed: boolean;
+};
+
+/** 지금 떠 있는 암호 입력 창. 그 탭을 닫으면 함께 닫습니다. */
+let pendingPassword: { tabId: number; dlg: HTMLDialogElement } | null = null;
+
+const tabs: Tab[] = [];
+/** null이면 "최근 파일" 탭이 활성입니다. */
+let activeId: number | null = null;
+let nextId = 1;
+
+// 화면 뼈대는 한 번만 만들고, 탭을 열고 닫을 때 필요한 부분만 바꿉니다.
+const tabStrip = h('div', { class: 'tabs' });
+const homeTab = h('div', { class: 'tab home-tab' }, h('span', { class: 'tab-name' }, '최근 파일'));
+const panes = h('div', { class: 'panes' });
+const homePane = h('div', { class: 'pane home-pane' });
+const printBtn = iconButton('인쇄', ICON_PRINT);
+const editBtn = iconButton('편집', ICON_EDIT);
+const menu = h('div', { class: 'menu' });
+
+function activeTab(): Tab | null {
+  return tabs.find((t) => t.id === activeId) ?? null;
 }
 
-// ---------- 목록 화면 ----------
+function activate(id: number | null) {
+  activeId = id;
+  homeTab.classList.toggle('active', id === null);
+  homePane.classList.toggle('hidden', id !== null);
+  for (const t of tabs) {
+    const on = t.id === id;
+    t.tabEl.classList.toggle('active', on);
+    t.pane.classList.toggle('hidden', !on);
+  }
+  const hasDoc = id !== null;
+  printBtn.disabled = !hasDoc;
+  editBtn.disabled = !hasDoc;
+  if (id === null) renderHome();
+  else tabs.find((t) => t.id === id)?.tabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function closeTab(id: number) {
+  const idx = tabs.findIndex((t) => t.id === id);
+  if (idx < 0) return;
+  const [tab] = tabs.splice(idx, 1);
+  tab.closed = true;
+  // 이 탭의 암호 창이 떠 있다면 닫아서 입력 대기를 끝냅니다. (취소로 처리됩니다)
+  if (pendingPassword?.tabId === id) pendingPassword.dlg.close();
+  tab.viewer.close();
+  tab.pane.remove();
+  tab.tabEl.remove();
+  if (activeId === id) {
+    // 오른쪽 탭, 없으면 왼쪽 탭, 그것도 없으면 최근 파일로 갑니다.
+    const next = tabs[idx] ?? tabs[idx - 1] ?? null;
+    activate(next ? next.id : null);
+  }
+}
+
+function cycleTab(delta: number) {
+  const order: (number | null)[] = [null, ...tabs.map((t) => t.id)];
+  const cur = order.indexOf(activeId);
+  activate(order[(cur + delta + order.length) % order.length]);
+}
+
+// ---------- 목록(최근 파일) 화면 ----------
 
 function recentRow(it: RecentItem): HTMLLIElement {
   const progress = it.pageCount ? ` · ${it.lastPage}/${it.pageCount}쪽` : '';
@@ -92,50 +158,13 @@ function recentRow(it: RecentItem): HTMLLIElement {
 }
 
 function renderHome() {
-  teardown();
-
-  const menu = h('div', { class: 'menu' });
-  menu.hidden = true;
-  const mUpdate = h('button', {}, '업데이트 확인');
-  const mAbout = h('button', {}, '프로그램 정보');
-  menu.append(mUpdate, mAbout);
-
-  const menuBtn = h('button', { class: 'icon', 'aria-label': '메뉴' }, '☰');
-  menuBtn.addEventListener('click', () => {
-    menu.hidden = !menu.hidden;
-  });
-  mUpdate.addEventListener('click', () => {
-    menu.hidden = true;
-    void runUpdateCheck();
-  });
-  mAbout.addEventListener('click', () => {
-    menu.hidden = true;
-    void message(
-      `버전 ${APP_VERSION}\n\nPDF 뷰어. 원본 파일은 그대로 두고, 편집 결과는 새 파일로 저장합니다.`,
-      { title: 'Nova PDF 정보' },
-    );
-  });
-
-  const openBtn = h('button', { class: 'primary' }, 'PDF 열기');
-  openBtn.addEventListener('click', () => void pickAndOpen());
-
-  const top = h(
-    'header',
-    { class: 'top' },
-    menuBtn,
-    h('span', { class: 'title' }, 'Nova PDF'),
-    h('span', { class: 'spacer' }),
-    openBtn,
-  );
-
   const list = h('ul', { class: 'list' });
   const items = loadRecent();
   if (items.length === 0) {
     list.append(h('li', { class: 'empty' }, '아직 연 파일이 없습니다. PDF 열기를 눌러 주세요.'));
   }
   for (const it of items) list.append(recentRow(it));
-
-  app.replaceChildren(top, menu, h('main', { class: 'home' }, h('h2', {}, '최근 파일'), list));
+  homePane.replaceChildren(h('main', { class: 'home' }, h('h2', {}, '최근 파일'), list));
 }
 
 async function runUpdateCheck() {
@@ -153,18 +182,27 @@ async function runUpdateCheck() {
 
 async function pickAndOpen() {
   const picked = await openDialog({
-    multiple: false,
+    multiple: true,
     directory: false,
     filters: [{ name: 'PDF', extensions: ['pdf'] }],
   });
-  if (typeof picked === 'string') await openPath(picked);
+  // 여러 파일을 고르면 각각 탭으로 엽니다.
+  const paths = Array.isArray(picked) ? picked : typeof picked === 'string' ? [picked] : [];
+  for (const p of paths) await openPath(p);
 }
 
+/** 파일을 새 탭으로 엽니다. 이미 열려 있으면 그 탭으로 이동합니다. */
 async function openPath(path: string) {
+  const existing = tabs.find((t) => samePath(t.path, path));
+  if (existing) {
+    activate(existing.id);
+    return;
+  }
   try {
     const bytes = await readBytes(path);
-    await showViewer(path, bytes);
+    await openTab(path, bytes);
   } catch (e) {
+    if (e instanceof PasswordCancelledError) return;
     await message(`${errText(e)}\n파일이 이동되었거나 삭제되었을 수 있습니다.`, {
       title: '파일을 열 수 없습니다',
       kind: 'error',
@@ -172,29 +210,64 @@ async function openPath(path: string) {
   }
 }
 
-// ---------- 뷰어 화면 ----------
+// ---------- 암호 입력 ----------
 
-async function showViewer(path: string, bytes: Uint8Array, startPage?: number) {
+/** 암호를 묻는 창. 취소하면 null을 돌려줍니다. */
+function askPassword(tabId: number, fileName: string, wrong: boolean): Promise<string | null> {
+  return new Promise((resolve) => {
+    const dlg = openDialogEl();
+    pendingPassword = { tabId, dlg };
+    const input = h('input', { type: 'password', placeholder: '암호', autocomplete: 'off' });
+    const cancel = h('button', {}, '취소');
+    const ok = h('button', { class: 'primary' }, '열기');
+    let result: string | null = null;
+    dlg.append(
+      h('h3', {}, '암호가 필요합니다'),
+      h('p', { class: 'muted' }, fileName),
+      wrong ? h('p', { class: 'error' }, '암호가 맞지 않습니다. 다시 입력해 주세요.') : h('span'),
+      input,
+      h('div', { class: 'dlg-buttons' }, cancel, ok),
+    );
+    const submit = () => {
+      result = input.value;
+      dlg.close();
+    };
+    cancel.addEventListener('click', () => dlg.close());
+    ok.addEventListener('click', submit);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submit();
+    });
+    // Esc로 닫거나 취소해도 close 이벤트에서 결과를 돌려줍니다.
+    dlg.addEventListener('close', () => {
+      if (pendingPassword?.dlg === dlg) pendingPassword = null;
+      resolve(result);
+    });
+    dlg.showModal();
+    input.focus();
+  });
+}
+
+// ---------- 뷰어 탭 ----------
+
+async function openTab(path: string, bytes: Uint8Array) {
   const item = touchRecent(path, bytes.byteLength);
-  teardown();
-  currentName = item.name;
-  currentBytes = bytes;
-  curPage = startPage ?? item.lastPage;
+  const id = nextId++;
 
-  const back = h('button', { class: 'icon', title: '목록으로' }, '←');
-  back.addEventListener('click', () => renderHome());
-  const printBtn = iconButton('인쇄', ICON_PRINT);
-  const editBtn = iconButton('편집', ICON_EDIT);
-  const top = h(
-    'header',
-    { class: 'top' },
-    back,
-    h('span', { class: 'title', title: item.name }, item.name),
-    h('span', { class: 'spacer' }),
-    printBtn,
-    editBtn,
-  );
+  // ---- 탭 머리 ----
+  const label = h('span', { class: 'tab-name', title: item.name }, item.name);
+  const closeBtn = h('button', { class: 'tab-close', title: '탭 닫기 (Ctrl+W)', 'aria-label': '탭 닫기' }, '✕');
+  const tabEl = h('div', { class: 'tab' }, label, closeBtn);
+  tabEl.addEventListener('click', () => activate(id));
+  // 가운데 버튼(휠 클릭)으로도 닫습니다.
+  tabEl.addEventListener('auxclick', (e) => {
+    if (e.button === 1) closeTab(id);
+  });
+  closeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeTab(id);
+  });
 
+  // ---- 탭 내용: 검색·확대·쪽 이동 도구줄, 검색 결과, 쪽 목록 ----
   const searchInput = h('input', { type: 'search', placeholder: '내용 검색', class: 'search' });
   const searchBtn = h('button', {}, '검색');
   const clearBtn = h('button', {}, '지우기');
@@ -223,44 +296,31 @@ async function showViewer(path: string, bytes: Uint8Array, startPage?: number) {
     totalLabel,
     nextBtn,
   );
-
   const results = h('ul', { class: 'results' });
   results.hidden = true;
   const container = h('div', { class: 'viewer' });
-  app.replaceChildren(top, toolbar, results, container);
+  const pane = h('div', { class: 'pane hidden' }, toolbar, results, container);
+  panes.append(pane);
+  tabStrip.append(tabEl);
 
   const v = new PdfViewer(container);
-  viewer = v;
+  const tab: Tab = { id, path, name: item.name, bytes, viewer: v, pane, tabEl, page: item.lastPage, closed: false };
+  tabs.push(tab);
+  // 쪽 크기를 창 너비에 맞추려면 열기 전에 화면에 보여야 합니다.
+  activate(id);
+
   v.onPageChange = (p, total) => {
-    curPage = p;
+    tab.page = p;
     pageInput.value = String(p);
     totalLabel.textContent = `/ ${total}`;
     updateRecent(path, { lastPage: p, pageCount: total });
   };
-
   v.onZoomChange = (z) => {
     zoomLabel.textContent = `${Math.round(z * 100)}%`;
   };
   zoomOutBtn.addEventListener('click', () => v.zoomOut());
   zoomInBtn.addEventListener('click', () => v.zoomIn());
   zoomLabel.addEventListener('click', () => v.zoomReset());
-
-  // Ctrl + + / - / 0. 뷰어 화면이 떠 있는 동안에만 동작하도록 이전 핸들러는 지웁니다.
-  if (zoomKeyHandler) document.removeEventListener('keydown', zoomKeyHandler);
-  zoomKeyHandler = (e: KeyboardEvent) => {
-    if (!e.ctrlKey || viewer !== v) return;
-    if (e.key === '+' || e.key === '=') {
-      e.preventDefault();
-      v.zoomIn();
-    } else if (e.key === '-') {
-      e.preventDefault();
-      v.zoomOut();
-    } else if (e.key === '0') {
-      e.preventDefault();
-      v.zoomReset();
-    }
-  };
-  document.addEventListener('keydown', zoomKeyHandler);
 
   const runSearch = async () => {
     const q = searchInput.value;
@@ -292,19 +352,23 @@ async function showViewer(path: string, bytes: Uint8Array, startPage?: number) {
     results.hidden = true;
     v.clearSearch();
   });
-
-  prevBtn.addEventListener('click', () => v.goTo(curPage - 1));
-  nextBtn.addEventListener('click', () => v.goTo(curPage + 1));
+  prevBtn.addEventListener('click', () => v.goTo(tab.page - 1));
+  nextBtn.addEventListener('click', () => v.goTo(tab.page + 1));
   pageInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') v.goTo(Number(pageInput.value));
   });
 
-  printBtn.addEventListener('click', () => openPrintDialog());
-  editBtn.addEventListener('click', () => openEditDialog());
-
   try {
-    await v.open(bytes, curPage);
+    await v.open(bytes, item.lastPage, (wrong) => askPassword(id, item.name, wrong));
   } catch (e) {
+    if (e instanceof PasswordCancelledError) {
+      // 사용자가 이미 탭을 닫았다면 기록은 그대로 둡니다. 암호 창에서 취소한 경우에만 정리합니다.
+      if (!tab.closed) {
+        closeTab(id);
+        removeRecent(path);
+      }
+      throw e;
+    }
     container.append(h('p', { class: 'muted' }, `PDF를 표시할 수 없습니다: ${errText(e)}`));
   }
 }
@@ -319,9 +383,10 @@ function openDialogEl(): HTMLDialogElement {
 }
 
 function openPrintDialog() {
-  const doc = viewer?.doc;
-  const total = viewer?.pageCount ?? 0;
-  if (!doc || total === 0) return;
+  const tab = activeTab();
+  const doc = tab?.viewer.doc;
+  const total = tab?.viewer.pageCount ?? 0;
+  if (!tab || !doc || total === 0) return;
 
   const dlg = openDialogEl();
   const input = h('input', { placeholder: `비우면 전체 (1~${total})` });
@@ -348,9 +413,15 @@ function openPrintDialog() {
 
 // ---------- 편집 (새 파일로 저장) ----------
 
-function openEditDialog() {
-  const bytes = currentBytes;
-  if (!bytes) return;
+async function openEditDialog() {
+  const tab = activeTab();
+  if (!tab) return;
+  if (tab.viewer.encrypted) {
+    await message('암호가 걸린 PDF는 편집할 수 없습니다. 암호를 해제한 파일로 다시 열어 주세요.', {
+      title: '편집할 수 없습니다',
+    });
+    return;
+  }
 
   const dlg = openDialogEl();
   const delInput = h('input', { placeholder: '예: 2, 5-7' });
@@ -386,18 +457,21 @@ function openEditDialog() {
       return;
     }
     try {
-      const out = await editPdf(bytes, {
+      const out = await editPdf(tab.bytes, {
         deleteSpec: del,
-        insert: insertBytes ? { bytes: insertBytes, spec: insertSpec.value, after: curPage } : undefined,
+        insert: insertBytes ? { bytes: insertBytes, spec: insertSpec.value, after: tab.page } : undefined,
       });
       const target = await saveDialog({
-        defaultPath: `${currentName.replace(/\.pdf$/i, '')} (편집).pdf`,
+        defaultPath: `${tab.name.replace(/\.pdf$/i, '')} (편집).pdf`,
         filters: [{ name: 'PDF', extensions: ['pdf'] }],
       });
       if (!target) return; // 저장을 취소한 경우
       await writeBytes(target, out);
       dlg.close();
-      await showViewer(target, out);
+      // 저장한 파일은 원본 탭을 그대로 두고 새 탭으로 엽니다.
+      const same = tabs.find((t) => samePath(t.path, target));
+      if (same) closeTab(same.id);
+      await openTab(target, out);
     } catch (e) {
       await message(errText(e), { title: '저장하지 못했습니다', kind: 'error' });
     }
@@ -406,9 +480,85 @@ function openEditDialog() {
   dlg.showModal();
 }
 
-// 탐색기에서 PDF로 열었다면 그 파일을 바로 엽니다. 아니면 목록 화면을 보여줍니다.
+// ---------- 화면 뼈대와 시작 ----------
+
+function buildShell() {
+  const mUpdate = h('button', {}, '업데이트 확인');
+  const mAbout = h('button', {}, '프로그램 정보');
+  menu.append(mUpdate, mAbout);
+  menu.hidden = true;
+
+  const menuBtn = h('button', { class: 'icon', 'aria-label': '메뉴' }, '☰');
+  menuBtn.addEventListener('click', () => {
+    menu.hidden = !menu.hidden;
+  });
+  mUpdate.addEventListener('click', () => {
+    menu.hidden = true;
+    void runUpdateCheck();
+  });
+  mAbout.addEventListener('click', () => {
+    menu.hidden = true;
+    void message(
+      `버전 ${APP_VERSION}\n\nPDF 뷰어. 원본 파일은 그대로 두고, 편집 결과는 새 파일로 저장합니다.`,
+      { title: 'Nova PDF 정보' },
+    );
+  });
+  // 메뉴 밖을 누르면 닫습니다.
+  document.addEventListener('click', (e) => {
+    if (!menu.hidden && !menu.contains(e.target as Node) && e.target !== menuBtn) menu.hidden = true;
+  });
+
+  homeTab.addEventListener('click', () => activate(null));
+  tabStrip.append(homeTab);
+
+  const openBtn = h('button', { class: 'primary' }, 'PDF 열기');
+  openBtn.addEventListener('click', () => void pickAndOpen());
+  printBtn.addEventListener('click', () => openPrintDialog());
+  editBtn.addEventListener('click', () => void openEditDialog());
+
+  const top = h('header', { class: 'top' }, menuBtn, tabStrip, printBtn, editBtn, openBtn);
+  panes.append(homePane);
+  app.replaceChildren(top, menu, panes);
+
+  // 단축키: Ctrl+W 탭 닫기, Ctrl+Tab(+Shift) 탭 이동, Ctrl + + / - / 0 확대·축소
+  document.addEventListener('keydown', (e) => {
+    if (!e.ctrlKey) return;
+    // 암호·인쇄·편집 창이 떠 있는 동안에는 탭 단축키를 막습니다.
+    if (document.querySelector('dialog[open]')) return;
+    const tab = activeTab();
+    if (e.key === 'w' || e.key === 'W') {
+      if (tab) {
+        e.preventDefault();
+        closeTab(tab.id);
+      }
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      cycleTab(e.shiftKey ? -1 : 1);
+    } else if (tab && (e.key === '+' || e.key === '=')) {
+      e.preventDefault();
+      tab.viewer.zoomIn();
+    } else if (tab && e.key === '-') {
+      e.preventDefault();
+      tab.viewer.zoomOut();
+    } else if (tab && e.key === '0') {
+      e.preventDefault();
+      tab.viewer.zoomReset();
+    }
+  });
+}
+
 async function start() {
-  renderHome();
+  buildShell();
+  activate(null);
+
+  // 이미 실행 중일 때 다른 PDF를 열면 Rust 쪽이 이 이벤트로 경로를 보내 줍니다.
+  // 등록에 실패해도 처음 실행으로 넘어온 파일은 열려야 하므로 따로 감쌉니다.
+  try {
+    await listen<string>('open-file', (e) => void openPath(e.payload));
+  } catch {
+    // 이벤트를 못 받으면 두 번째로 연 파일만 탭으로 열리지 않습니다.
+  }
+
   try {
     const launched = await invoke<string | null>('launch_file');
     if (launched) await openPath(launched);
