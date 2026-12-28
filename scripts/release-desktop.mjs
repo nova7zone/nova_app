@@ -42,10 +42,11 @@ step('Windows 설치 파일 빌드 중 (Rust 컴파일이 필요합니다. 처�
 await run('npx', ['tauri', 'build'], { cwd });
 
 const nsisDir = path.join(cwd, 'src-tauri', 'target', 'release', 'bundle', 'nsis');
+// 폴더에는 이전 버전 설치 파일이 남아 있으므로, 이번 버전 이름이 들어간 파일만 고릅니다.
 const installer = fs.existsSync(nsisDir)
-  ? fs.readdirSync(nsisDir).find((f) => f.toLowerCase().endsWith('-setup.exe'))
+  ? fs.readdirSync(nsisDir).find((f) => f.includes(`_${versionName}_`) && f.toLowerCase().endsWith('-setup.exe'))
   : undefined;
-if (!installer) fail(`설치 파일을 찾지 못했습니다: ${nsisDir}`);
+if (!installer) fail(`버전 ${versionName}의 설치 파일을 찾지 못했습니다: ${nsisDir}`);
 
 step('Drive 앱 폴더에 덮어쓰는 중');
 const appFolder = path.join(driveDir, SLUG);
