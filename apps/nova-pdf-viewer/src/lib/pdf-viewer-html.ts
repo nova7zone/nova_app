@@ -6,10 +6,13 @@
  *
  * 앱 쪽에서 호출하는 전역 함수:
  *   openPdf(base64, page)  PDF 데이터를 열고 해당 쪽으로 이동
+ *   submitPassword(pw)     암호를 입력해 다시 열기 시도
+ *   cancelPassword()       암호 입력을 취소(열기 중단)
  *   goToPage(page)         쪽 이동
  *
  * WebView가 앱에 보내는 메시지(JSON):
  *   { type: 'ready' }                  화면 준비 완료. 이때 앱이 openPdf를 호출합니다.
+ *   { type: 'password', wrong }        암호가 필요함(wrong이면 입력한 암호가 틀림). 앱이 submitPassword/cancelPassword를 호출
  *   { type: 'page', page, total }      현재 보고 있는 쪽
  *   { type: 'error', message }         PDF를 열지 못함
  */
@@ -145,10 +148,31 @@ export function buildViewerHtml(lib: string, worker: string): string {
     }
   }, { passive: true });
 
+  // 암호가 걸린 PDF: pdf.js가 암호를 요구하면 앱에 알리고, 앱이 submitPassword로 입력값을 돌려줍니다.
+  let loadingTask = null;
+  let updatePassword = null;
+  let passwordCancelled = false;
+
+  window.submitPassword = (pw) => {
+    if (updatePassword) updatePassword(pw);
+  };
+
+  window.cancelPassword = () => {
+    passwordCancelled = true;
+    if (loadingTask) loadingTask.destroy();
+  };
+
   window.openPdf = async (b64, page) => {
     try {
       const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      doc = await pdfjs.getDocument({ data: bin }).promise;
+      passwordCancelled = false;
+      loadingTask = pdfjs.getDocument({ data: bin });
+      loadingTask.onPassword = (update, reason) => {
+        updatePassword = update;
+        // reason 1 = 암호 필요, 2 = 암호가 틀림
+        post({ type: 'password', wrong: reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD });
+      };
+      doc = await loadingTask.promise;
       const first = await doc.getPage(1);
       scale = (window.innerWidth - 16) / first.getViewport({ scale: 1 }).width;
       const h = first.getViewport({ scale }).height;
@@ -167,6 +191,8 @@ export function buildViewerHtml(lib: string, worker: string): string {
       }
       window.goToPage(page || 1, true);
     } catch (e) {
+      // 암호 입력을 취소해서 생긴 오류는 앱이 이미 알고 있으므로 따로 알리지 않습니다.
+      if (passwordCancelled) return;
       post({ type: 'error', message: e.message || String(e) });
     }
   };

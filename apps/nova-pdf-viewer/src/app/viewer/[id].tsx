@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView as RNWebView } from 'react-native-webview';
 
 import { PageJumpDialog } from '@/components/page-jump-dialog';
+import { PasswordDialog } from '@/components/password-dialog';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -37,6 +38,7 @@ const PdfWebView = RNWebView as unknown as React.ComponentType<PdfWebViewProps>;
 
 type WebMessage =
   | { type: 'ready' }
+  | { type: 'password'; wrong: boolean }
   | { type: 'page'; page: number; total: number }
   | { type: 'error'; message: string };
 
@@ -58,6 +60,10 @@ export default function ViewerScreen() {
   const [editOpen, setEditOpen] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [candidates, setCandidates] = useState<PdfEntry[]>([]);
+  // 암호 입력 창. null이면 닫혀 있고, wrong은 직전에 입력한 암호가 틀렸다는 뜻입니다.
+  const [passwordPrompt, setPasswordPrompt] = useState<{ wrong: boolean } | null>(null);
+  // 암호가 필요했던 PDF는 pdf-lib로 편집할 수 없습니다.
+  const [encrypted, setEncrypted] = useState(false);
 
   // 마지막으로 본 페이지를 기억해 두었다가 화면을 떠날 때 저장합니다.
   const pageRef = useRef(1);
@@ -111,8 +117,24 @@ export default function ViewerScreen() {
     webRef.current?.injectJavaScript(`goToPage(${target}); true;`);
   };
 
+  const submitPassword = (password: string) => {
+    setPasswordPrompt(null);
+    webRef.current?.injectJavaScript(`submitPassword(${JSON.stringify(password)}); true;`);
+  };
+
+  // 암호 입력을 취소하면 열기를 중단하고 이전 화면으로 돌아갑니다.
+  const cancelPassword = () => {
+    setPasswordPrompt(null);
+    webRef.current?.injectJavaScript('cancelPassword(); true;');
+    router.back();
+  };
+
   const openEdit = async () => {
     if (!entry) return;
+    if (encrypted) {
+      Alert.alert('편집할 수 없습니다', '암호가 걸린 PDF는 편집할 수 없습니다. 암호를 해제한 파일로 다시 열어 주세요.');
+      return;
+    }
     const all = await loadLibrary();
     setCandidates(all.filter((e) => e.id !== entry.id));
     setEditOpen(true);
@@ -158,6 +180,9 @@ export default function ViewerScreen() {
     }
     if (msg.type === 'ready') {
       setWebReady(true);
+    } else if (msg.type === 'password') {
+      setEncrypted(true);
+      setPasswordPrompt({ wrong: msg.wrong });
     } else if (msg.type === 'page') {
       setPage(msg.page);
       pageRef.current = msg.page;
@@ -252,6 +277,14 @@ export default function ViewerScreen() {
         busy={editBusy}
         onClose={() => setEditOpen(false)}
         onSubmit={runEdit}
+      />
+
+      <PasswordDialog
+        visible={passwordPrompt !== null}
+        fileName={entry.name}
+        wrong={passwordPrompt?.wrong ?? false}
+        onSubmit={submitPassword}
+        onCancel={cancelPassword}
       />
 
       <PageJumpDialog
