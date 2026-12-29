@@ -335,6 +335,8 @@ async function openTab(path: string, bytes: Uint8Array) {
     const hits = await v.search(q, (done, total) => {
       hitLabel.textContent = `${done}/${total}쪽`;
     });
+    // 검색 도중에 다시 검색했거나 지웠다면 이 검색은 멈춘 것입니다. 목록과 건수를 건드리지 않습니다.
+    if (hits === null) return;
     hitLabel.textContent = hits.length ? `${hits.length}건` : '없음';
     results.replaceChildren();
     results.hidden = hits.length === 0;

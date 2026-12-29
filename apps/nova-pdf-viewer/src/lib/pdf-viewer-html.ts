@@ -258,8 +258,28 @@ export function buildViewerHtml(lib: string, worker: string): string {
     window.goToPage(r.page);
   }
 
+  // hlRect:begin
+  // 글자 조각의 일부(x0~x1, 기준선 y, 높이 h; PDF 좌표)를 쪽 크기에 대한 비율(0~1) 사각형으로 바꿉니다.
+  // 좌표 변환은 뷰포트가 합니다. 뷰포트는 쪽의 회전(0, 90, 180, 270도)을 이미 반영하고 있어서
+  // 회전된 쪽에서도 하이라이트가 글자 위에 놓입니다. 직접 H - y로 계산하면 회전된 쪽에서 어긋납니다.
+  function hlRect(vp, x0, x1, y, h) {
+    const r = vp.convertToViewportRectangle([x0, y, x1, y + h]);
+    return {
+      x: Math.min(r[0], r[2]) / vp.width,
+      y: Math.min(r[1], r[3]) / vp.height,
+      w: Math.abs(r[2] - r[0]) / vp.width,
+      h: Math.abs(r[3] - r[1]) / vp.height,
+    };
+  }
+  // hlRect:end
+
+  // 검색을 시작할 때마다 올라갑니다. 진행 중인 앞선 검색을 알아보고 멈추는 데 씁니다.
+  let searchSeq = 0;
+
   async function search(query) {
     if (!doc) return;
+    // 검색마다 번호를 매겨서, 번호가 바뀌면 앞선 검색인 줄 압니다.
+    const seq = ++searchSeq;
     const needle = query.trim().toLowerCase();
     results = [];
     pageHl = new Map();
@@ -272,13 +292,17 @@ export function buildViewerHtml(lib: string, worker: string): string {
       repaintAll();
       return;
     }
+    // 이 검색의 결과는 지역 변수에 모았다가, 끝까지 가서 번호가 같을 때만 반영합니다.
+    const found = [];
+    const foundHl = new Map();
     for (let i = 1; i <= doc.numPages; i++) {
+      if (seq !== searchSeq) return;
       statusEl.textContent = i + '/' + doc.numPages;
       const pg = await doc.getPage(i);
+      if (seq !== searchSeq) return;
       const vp1 = pg.getViewport({ scale: 1 });
-      const W = vp1.width;
-      const H = vp1.height;
       const tc = await pg.getTextContent();
+      if (seq !== searchSeq) return;
 
       // 각 텍스트 조각이 전체 문자열의 어디에 있는지와 화면상 위치를 기록합니다.
       const items = [];
@@ -291,7 +315,7 @@ export function buildViewerHtml(lib: string, worker: string): string {
       const lower = text.toLowerCase();
       let idx = lower.indexOf(needle);
       while (idx >= 0) {
-        const mi = results.length;
+        const mi = found.length;
         const end = idx + needle.length;
         for (const it of items) {
           const len = it.str.length;
@@ -301,15 +325,19 @@ export function buildViewerHtml(lib: string, worker: string): string {
           // 글자 수에 비례해 폭을 나눠서, 일치한 글자 부분만 사각형으로 만듭니다.
           const x0 = it.x + it.w * (s / len);
           const x1 = it.x + it.w * (e / len);
-          const rect = { x: x0 / W, y: (H - (it.y + it.h)) / H, w: (x1 - x0) / W, h: it.h / H, mi };
-          const list = pageHl.get(i) || [];
+          const rect = hlRect(vp1, x0, x1, it.y, it.h);
+          rect.mi = mi;
+          const list = foundHl.get(i) || [];
           list.push(rect);
-          pageHl.set(i, list);
+          foundHl.set(i, list);
         }
-        results.push({ page: i, mi, snip: text.slice(Math.max(0, idx - 25), end + 25).replace(/\\s+/g, ' ') });
+        found.push({ page: i, mi, snip: text.slice(Math.max(0, idx - 25), end + 25).replace(/\\s+/g, ' ') });
         idx = lower.indexOf(needle, end);
       }
     }
+    if (seq !== searchSeq) return;
+    results = found;
+    pageHl = foundHl;
     statusEl.textContent = results.length ? results.length + '건' : '없음';
     repaintAll();
     if (!results.length) {
@@ -335,8 +363,11 @@ export function buildViewerHtml(lib: string, worker: string): string {
     if (e.key === 'Enter') search(e.target.value);
   });
   document.getElementById('close').onclick = () => {
+    // 검색 도중에 닫으면 그 검색을 멈춥니다. 멈춘 검색은 결과와 하이라이트를 다시 내보내지 않습니다.
+    searchSeq++;
     resultsEl.style.display = 'none';
     statusEl.textContent = '';
+    repaintAll();
   };
 </script>
 </body>

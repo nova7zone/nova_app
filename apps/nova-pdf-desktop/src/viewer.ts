@@ -2,14 +2,11 @@ import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
+import { searchDocument, type Rect, type SearchHit } from './search';
+
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
-/** 하이라이트 사각형. 좌표는 쪽 크기에 대한 비율(0~1)이라 화면 크기가 바뀌어도 맞습니다. */
-type Rect = { x: number; y: number; w: number; h: number; mi: number };
-
-export type SearchHit = { page: number; mi: number; snip: string };
-
-type TextItemLike = { str: string; hasEOL: boolean; transform: number[]; width: number; height: number };
+export type { SearchHit };
 
 /** 암호 입력을 취소해서 PDF를 열지 못했을 때 던집니다. */
 export class PasswordCancelledError extends Error {
@@ -45,6 +42,8 @@ export class PdfViewer {
   private rendered = new Set<number>();
   private pageHl = new Map<number, Rect[]>();
   private currentIdx = -1;
+  /** 검색을 시작할 때마다 올라갑니다. 진행 중인 앞선 검색을 알아보고 멈추는 데 씁니다. */
+  private searchSeq = 0;
   private observer: IntersectionObserver;
   private lastReported = 0;
 
@@ -152,6 +151,8 @@ export class PdfViewer {
 
   close() {
     this.generation++;
+    // 탭을 닫으면 진행 중인 검색도 멈춥니다.
+    this.searchSeq++;
     // 아직 읽는 중이면 취소하고, 열려 있던 문서는 pdf.js 워커의 메모리까지 해제합니다.
     void this.loadingTask?.destroy();
     this.loadingTask = null;
@@ -290,14 +291,22 @@ export class PdfViewer {
   }
 
   clearSearch() {
+    // 진행 중인 검색이 있으면 멈추게 합니다. 그 검색은 결과를 반영하지 않습니다.
+    this.searchSeq++;
     this.pageHl = new Map();
     this.hits = [];
     this.currentIdx = -1;
     this.repaintAll();
   }
 
-  /** 검색어가 들어간 모든 곳을 찾아 하이라이트합니다. 결과 목록을 돌려줍니다. */
-  async search(query: string, onProgress?: (done: number, total: number) => void): Promise<SearchHit[]> {
+  /**
+   * 검색어가 들어간 모든 곳을 찾아 하이라이트합니다. 결과 목록을 돌려줍니다.
+   * 검색 도중에 다시 검색하거나 지우거나 문서를 닫으면 앞선 검색은 멈추고 null을 돌려줍니다.
+   * null이 오면 호출한 쪽은 결과 목록과 건수를 바꾸지 말아야 합니다.
+   */
+  async search(query: string, onProgress?: (done: number, total: number) => void): Promise<SearchHit[] | null> {
+    // 검색마다 번호를 매겨서, 번호가 바뀌면 앞선 검색인 줄 압니다.
+    const seq = ++this.searchSeq;
     const doc = this.doc;
     this.pageHl = new Map();
     this.hits = [];
@@ -308,58 +317,13 @@ export class PdfViewer {
       return [];
     }
 
-    for (let i = 1; i <= doc.numPages; i++) {
-      onProgress?.(i, doc.numPages);
-      const pg = await doc.getPage(i);
-      const vp1 = pg.getViewport({ scale: 1 });
-      const W = vp1.width;
-      const H = vp1.height;
-      const tc = await pg.getTextContent();
-
-      // 각 텍스트 조각이 전체 문자열의 어디에 있는지와 화면상 위치를 기록합니다.
-      const items: { start: number; item: TextItemLike }[] = [];
-      let text = '';
-      for (const raw of tc.items) {
-        if (!('str' in raw)) continue;
-        const item = raw as unknown as TextItemLike;
-        items.push({ start: text.length, item });
-        text += item.str + (item.hasEOL ? '\n' : '');
-      }
-
-      const lower = text.toLowerCase();
-      let idx = lower.indexOf(needle);
-      while (idx >= 0) {
-        const mi = this.hits.length;
-        const end = idx + needle.length;
-        for (const { start, item } of items) {
-          const len = item.str.length;
-          const s = Math.max(idx, start) - start;
-          const e = Math.min(end, start + len) - start;
-          if (len === 0 || e <= s) continue;
-          // 글자 수에 비례해 폭을 나눠, 일치한 글자 부분만 사각형으로 만듭니다.
-          const x0 = item.transform[4] + item.width * (s / len);
-          const x1 = item.transform[4] + item.width * (e / len);
-          const rect: Rect = {
-            x: x0 / W,
-            y: (H - (item.transform[5] + item.height)) / H,
-            w: (x1 - x0) / W,
-            h: item.height / H,
-            mi,
-          };
-          const list = this.pageHl.get(i) ?? [];
-          list.push(rect);
-          this.pageHl.set(i, list);
-        }
-        this.hits.push({
-          page: i,
-          mi,
-          snip: text.slice(Math.max(0, idx - 25), end + 25).replace(/\s+/g, ' '),
-        });
-        idx = lower.indexOf(needle, end);
-      }
-    }
+    // 결과는 searchDocument가 지역 변수에 모아서 돌려줍니다. 번호가 같을 때만 반영합니다.
+    const found = await searchDocument(doc, needle, () => seq === this.searchSeq, onProgress);
+    if (!found || seq !== this.searchSeq) return null;
+    this.pageHl = found.hl;
+    this.hits = found.hits;
     this.repaintAll();
-    return this.hits;
+    return found.hits;
   }
 
   /** 검색 결과 하나를 골라 그 쪽으로 가고, 해당 결과를 강조합니다. */
