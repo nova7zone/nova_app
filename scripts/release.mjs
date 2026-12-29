@@ -15,6 +15,7 @@ import {
   driveViewUrl,
   fail,
   parseJsonOutput,
+  publishToGithub,
   readConfig,
   requireApp,
   run,
@@ -103,6 +104,17 @@ const legacy = path.join(driveDir, `${slug}.apk`);
 if (fs.existsSync(legacy)) {
   console.warn(`\n⚠ 예전 위치의 파일이 남아 있습니다: ${legacy}\n  Drive 웹에서 앱 폴더로 옮긴 뒤 지우세요. (옮기면 파일 ID가 유지됩니다)`);
 }
+
+// 앱의 업데이트 확인은 GitHub의 versions/<slug>.json을 읽습니다. 릴리스에 APK를 올리고 그 파일을 갱신합니다.
+publishToGithub({
+  slug,
+  tag: `${slug}-v${versionInfo.versionName}-build${versionInfo.versionCode}`,
+  title: `Nova PDF (Android) ${versionInfo.versionName} (build ${versionInfo.versionCode})`,
+  notes: `Android 앱 ${slug} ${versionInfo.versionName} (versionCode ${versionInfo.versionCode}).\n\n설치: APK를 받아 설치합니다. "출처를 알 수 없는 앱" 허용이 필요합니다.`,
+  assetPath: target,
+  assetName: `${slug}-${versionInfo.versionName}-build${versionInfo.versionCode}.apk`,
+  versionInfo,
+});
 
 const fileId = config.apps?.[slug]?.driveFileId;
 console.log('\n✔ 배포 완료. Drive 동기화가 끝나면 휴대폰에서 받을 수 있습니다.');

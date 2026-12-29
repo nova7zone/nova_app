@@ -49,8 +49,13 @@ nova_app/
   └─ <slug>/
      ├─ <slug>.apk        # 최신 APK (같은 이름으로 덮어씀)
      ├─ <slug>-qr.png
-     └─ version.json      # { versionName, versionCode, buildId, updatedAt } — 앱의 업데이트 확인용
+     └─ version.json      # { versionName, versionCode, buildId, updatedAt } — Drive 기록용
   ```
+- **앱의 업데이트 확인은 GitHub를 봅니다.** 저장소(`nova7zone/nova_app`)가 공개라서 로그인 없이 읽습니다.
+  - `versions/<slug>.json`: 앱이 읽는 버전 정보 (`versionCode`, `downloadUrl` 등). release 스크립트가 갱신하고 커밋·푸시합니다.
+  - 설치 파일(APK, 설치 exe)은 git이 아니라 GitHub **릴리스 파일**로 올립니다. 태그는 Android `<slug>-v<버전>-build<코드>`, Windows `<slug>-v<버전>`입니다.
+  - release 스크립트는 푸시하지 않은 커밋이 있으면 멈춥니다. 먼저 `git push` 합니다.
+  - 앱은 `downloadUrl`이 이 저장소의 릴리스 주소일 때만 엽니다.
 - APK는 **같은 파일명에 덮어써야** Drive 파일 ID와 QR이 유지됩니다. Drive의 APK를 지우거나 이름을 바꾸지 않습니다. 바뀌었다면 `npm run qr`로 QR을 다시 만듭니다.
 - EAS 빌드 결과(APK)는 Expo 서버에서 일정 기간 뒤 만료됩니다. 오래 쓰는 링크는 Drive 쪽입니다.
 - EAS는 커밋된 내용으로 빌드합니다. 배포 전에 커밋합니다.

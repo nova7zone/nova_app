@@ -2,7 +2,8 @@ import './styles.css';
 import './tabs.css';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { message, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
+import { ask, message, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
 
 import {
   basename,
@@ -171,7 +172,11 @@ async function runUpdateCheck() {
   try {
     const r = await checkForUpdate();
     if (r.status === 'available') {
-      await message(`새 버전이 있습니다.\n현재 ${APP_VERSION}, 최신 ${r.remote.versionName}`, { title: '업데이트' });
+      const download = await ask(
+        `새 버전이 있습니다.\n현재 ${APP_VERSION}, 최신 ${r.remote.versionName}\n\n설치 파일을 받으시겠습니까? (브라우저가 열립니다)`,
+        { title: '업데이트', okLabel: '다운로드', cancelLabel: '나중에' },
+      );
+      if (download) await openUrl(r.remote.downloadUrl);
     } else {
       await message(`최신 버전입니다. (${APP_VERSION})`, { title: '업데이트' });
     }

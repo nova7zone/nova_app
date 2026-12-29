@@ -20,7 +20,7 @@ import {
   sortByRecent,
   type PdfEntry,
 } from '@/lib/library';
-import { apkUrl, checkForUpdate, installedVersion } from '@/lib/update';
+import { checkForUpdate, installedVersion } from '@/lib/update';
 
 export default function HomeScreen() {
   const theme = useTheme();
@@ -40,7 +40,7 @@ export default function HomeScreen() {
           `현재 ${result.installed}\n최신 ${result.remote.versionName} (${result.remote.versionCode})`,
           [
             { text: '나중에', style: 'cancel' },
-            { text: '받기', onPress: () => Linking.openURL(apkUrl()) },
+            { text: '받기', onPress: () => Linking.openURL(result.remote.downloadUrl) },
           ],
         );
       } else {

@@ -8,11 +8,11 @@
     "dialog:default",
     {
       "identifier": "http:default",
-      "allow": [
-        { "url": "https://drive.google.com/*" },
-        { "url": "https://*.google.com/*" },
-        { "url": "https://*.googleusercontent.com/*" }
-      ]
+      "allow": [{ "url": "https://raw.githubusercontent.com/nova7zone/nova_app/*" }]
+    },
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://github.com/nova7zone/nova_app/releases/*" }]
     }
   ]
 }

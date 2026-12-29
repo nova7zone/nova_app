@@ -1,19 +1,21 @@
 import * as Application from 'expo-application';
 
 /**
- * Drive의 nova-pdf-viewer/version.json 파일 ID.
- * 이 파일은 "링크가 있는 모든 사용자"에게 공유되어 있어야 앱이 읽을 수 있습니다.
- * 비어 있으면 업데이트 확인은 설정이 필요하다는 안내만 보여줍니다.
+ * GitHub 저장소의 버전 정보 파일. 저장소가 공개라서 로그인 없이 읽을 수 있습니다.
+ * release 스크립트가 새 버전을 올릴 때 이 파일을 갱신합니다.
  */
-export const VERSION_FILE_ID = '1gwzN7ZMX57IUjsFTY70_-BTzLp6hhqrN';
+export const VERSION_URL =
+  'https://raw.githubusercontent.com/nova7zone/nova_app/main/versions/nova-pdf-viewer.json';
 
-/** Drive의 nova-pdf-viewer/nova-pdf-viewer.apk 파일 ID (release.config.json과 같은 값). */
-export const APK_FILE_ID = '1-hyivOsFm--PAUi5551dTB78xUGv_oGl';
+/** 다운로드 주소는 이 저장소의 릴리스 파일만 허용합니다. 버전 파일이 바뀌어도 다른 곳으로 보내지 않습니다. */
+const DOWNLOAD_PREFIX = 'https://github.com/nova7zone/nova_app/releases/download/';
 
 export type RemoteVersion = {
   slug: string;
   versionName: string;
-  versionCode: string;
+  versionCode: number | string;
+  /** 설치 파일(APK) 다운로드 주소. */
+  downloadUrl: string;
   buildId?: string | null;
   updatedAt?: string;
 };
@@ -30,28 +32,25 @@ export function installedVersion() {
   };
 }
 
-/** 설치 APK를 받을 수 있는 Drive 보기 링크. */
-export function apkUrl() {
-  return `https://drive.google.com/file/d/${APK_FILE_ID}/view`;
-}
-
 async function fetchRemoteVersion(): Promise<RemoteVersion> {
-  if (!VERSION_FILE_ID) {
-    throw new Error('업데이트 정보 주소가 아직 설정되지 않았습니다.\nlib/update.ts의 VERSION_FILE_ID를 넣어 주세요.');
-  }
-  const res = await fetch(`https://drive.google.com/uc?export=download&id=${VERSION_FILE_ID}`);
+  // 주소 끝의 시각 값은 중간 캐시가 오래된 파일을 주지 않게 하기 위한 것입니다.
+  const res = await fetch(`${VERSION_URL}?t=${Date.now()}`);
   if (!res.ok) throw new Error(`업데이트 정보를 받지 못했습니다 (HTTP ${res.status})`);
-  // 공유가 안 된 파일이면 Drive가 JSON 대신 로그인 페이지(HTML)를 돌려줍니다.
   const text = await res.text();
+  let remote: RemoteVersion;
   try {
-    return JSON.parse(text) as RemoteVersion;
+    remote = JSON.parse(text) as RemoteVersion;
   } catch {
-    throw new Error('버전 정보를 읽을 수 없습니다.\nDrive의 version.json이 "링크가 있는 모든 사용자"로 공유되어 있는지 확인하세요.');
+    throw new Error('버전 정보를 읽을 수 없습니다. 파일 형식이 올바르지 않습니다.');
   }
+  if (typeof remote.downloadUrl !== 'string' || !remote.downloadUrl.startsWith(DOWNLOAD_PREFIX)) {
+    throw new Error('버전 정보의 다운로드 주소가 올바르지 않습니다.');
+  }
+  return remote;
 }
 
 /** versionCode는 정수이므로 숫자로 비교합니다. */
-function isNewer(remoteCode: string, installedCode: string) {
+function isNewer(remoteCode: number | string, installedCode: string) {
   return Number(remoteCode) > Number(installedCode);
 }
 

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { appDir, fail, readConfig, ROOT, run, step } from './lib.mjs';
+import { appDir, fail, publishToGithub, readConfig, ROOT, run, step } from './lib.mjs';
 
 const SLUG = 'nova-pdf-desktop';
 const cwd = appDir(SLUG);
@@ -63,6 +63,17 @@ const info = {
 };
 fs.writeFileSync(versionFile, JSON.stringify(info, null, 2) + '\n');
 console.log(`  ${versionFile} (버전 ${versionName}, code ${versionCode})`);
+
+// 앱의 업데이트 확인은 GitHub의 versions/<slug>.json을 읽습니다. 릴리스에 설치 파일을 올리고 그 파일을 갱신합니다.
+publishToGithub({
+  slug: SLUG,
+  tag: `${SLUG}-v${versionName}`,
+  title: `Nova PDF (Windows) ${versionName}`,
+  notes: `Windows 앱 ${SLUG} ${versionName} (versionCode ${versionCode}).\n\n설치: 설치 파일을 실행합니다. 서명이 없어 SmartScreen 경고가 뜰 수 있습니다("추가 정보" → "실행").`,
+  assetPath: target,
+  assetName: `${SLUG}-${versionName}-setup.exe`,
+  versionInfo: info,
+});
 
 console.log(`\n✔ 배포 완료. Drive 동기화가 끝나면 설치 파일을 받을 수 있습니다.`);
 console.log(`  설치 파일 위치(로컬): ${path.join(ROOT, 'apps', SLUG)}`);

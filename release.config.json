@@ -1,5 +1,6 @@
 {
   "driveDir": "I:\\내 드라이브\\nova_app",
+  "githubRepo": "nova7zone/nova_app",
   "apps": {
     "nova-pdf-viewer": {
       "driveFileId": "1-hyivOsFm--PAUi5551dTB78xUGv_oGl"

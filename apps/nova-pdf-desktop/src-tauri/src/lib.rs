@@ -83,6 +83,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![read_file, write_file, launch_file])
         .run(tauri::generate_context!())
         .expect("Nova PDF 실행 중 오류가 발생했습니다");
