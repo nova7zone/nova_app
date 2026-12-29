@@ -1,9 +1,9 @@
 {
   "slug": "nova-pdf-viewer",
   "versionName": "1.0.0",
-  "versionCode": "10",
-  "buildId": "41b2e422-8279-4228-95ec-9cab86bf7c94",
-  "updatedAt": "2026-12-17T01:55:51.533Z",
-  "tag": "nova-pdf-viewer-v1.0.0-build10",
-  "downloadUrl": "https://github.com/nova7zone/nova_app/releases/download/nova-pdf-viewer-v1.0.0-build10/nova-pdf-viewer-1.0.0-build10.apk"
+  "versionCode": "12",
+  "buildId": "232ad41f-f0bd-405f-9791-98b2672fd95c",
+  "updatedAt": "2026-12-29T01:23:41.438Z",
+  "tag": "nova-pdf-viewer-v1.0.0-build12",
+  "downloadUrl": "https://github.com/nova7zone/nova_app/releases/download/nova-pdf-viewer-v1.0.0-build12/nova-pdf-viewer-1.0.0-build12.apk"
 }
