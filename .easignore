@@ -1,0 +1,51 @@
+# EAS 빌드(Android) 압축에서 뺄 것들.
+# 이 파일이 있으면 EAS는 .gitignore 대신 이 파일만 봅니다. 그래서 .gitignore의 내용도 함께 적었습니다.
+
+# Windows 앱(Tauri)은 EAS 빌드와 무관합니다. Rust 빌드 폴더(target)가 수 GB라 압축 한도(2GB)를 넘깁니다.
+apps/nova-pdf-desktop/
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+example
+
+# generated native folders (per app)
+apps/*/ios
+apps/*/android
+
+# build outputs
+*.apk
+*.aab
