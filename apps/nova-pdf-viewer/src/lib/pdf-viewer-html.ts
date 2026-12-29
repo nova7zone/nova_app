@@ -80,23 +80,62 @@ export function buildViewerHtml(lib: string, worker: string): string {
     post({ type: 'error', message: 'pdf.js를 불러오지 못했습니다: ' + e.message });
   }
 
+  // 쪽 번호 -> 지금 진행 중인 그리기 작업의 표시. 비워졌거나 다시 시작된 작업의 늦은 결과를 걸러내는 데 씁니다.
+  let renderTokens = new Map();
+  // 쪽 번호 -> pdf.js 그리기 작업. 쪽을 비울 때 취소합니다.
+  const renderTasks = new Map();
+
   async function renderPage(n) {
     if (rendered.has(n) || !doc) return;
     rendered.add(n);
-    const page = await doc.getPage(n);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const vp = page.getViewport({ scale: scale * dpr });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.floor(vp.width);
-    canvas.height = Math.floor(vp.height);
-    canvas.style.width = (vp.width / dpr) + 'px';
-    canvas.style.height = (vp.height / dpr) + 'px';
-    const holder = pageEls[n - 1];
-    holder.style.width = (vp.width / dpr) + 'px';
-    holder.style.height = (vp.height / dpr) + 'px';
-    holder.replaceChildren(canvas);
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-    paintPage(n);
+    const token = {};
+    renderTokens.set(n, token);
+    const currentDoc = doc;
+    // 쪽이 비워졌거나 다시 그리기가 시작됐거나 문서가 바뀌었으면 이 작업의 결과는 버립니다.
+    const stale = () => renderTokens.get(n) !== token || currentDoc !== doc;
+    try {
+      const page = await currentDoc.getPage(n);
+      if (stale()) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const vp = page.getViewport({ scale: scale * dpr });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(vp.width);
+      canvas.height = Math.floor(vp.height);
+      canvas.style.width = (vp.width / dpr) + 'px';
+      canvas.style.height = (vp.height / dpr) + 'px';
+      const holder = pageEls[n - 1];
+      holder.style.width = (vp.width / dpr) + 'px';
+      holder.style.height = (vp.height / dpr) + 'px';
+      holder.replaceChildren(canvas);
+      const task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+      renderTasks.set(n, task);
+      await task.promise;
+      if (stale()) return;
+      renderTasks.delete(n);
+      paintPage(n);
+    } catch (e) {
+      // 그리기에 실패하면 표시를 지워서, 다음에 화면에 다시 들어올 때 다시 시도하게 합니다.
+      // 비우면서 취소된 경우(stale)는 이미 정리되어 있으므로 건드리지 않습니다.
+      if (!stale()) {
+        rendered.delete(n);
+        renderTokens.delete(n);
+        renderTasks.delete(n);
+        pageEls[n - 1]?.replaceChildren();
+      }
+    }
+  }
+
+  // 화면에서 멀어진 쪽의 그림(캔버스)을 비워 메모리를 아낍니다. 쪽 자리의 크기는 그대로 두어서
+  // 스크롤 위치가 움직이지 않습니다. 다시 가까워지면 renderPage가 새로 그립니다.
+  function unloadPage(n) {
+    if (!rendered.has(n)) return;
+    rendered.delete(n);
+    renderTokens.delete(n);
+    const task = renderTasks.get(n);
+    if (task) task.cancel();
+    renderTasks.delete(n);
+    const el = pageEls[n - 1];
+    if (el) el.replaceChildren();
   }
 
   // 쪽 위에 검색 하이라이트를 그립니다. 선택된 결과는 주황색으로 표시합니다.
@@ -125,8 +164,12 @@ export function buildViewerHtml(lib: string, worker: string): string {
   }
 
   const observer = new IntersectionObserver((entries) => {
-    for (const e of entries) if (e.isIntersecting) renderPage(Number(e.target.dataset.n));
-  }, { rootMargin: '300% 0px' });
+    for (const e of entries) {
+      const n = Number(e.target.dataset.n);
+      if (e.isIntersecting) renderPage(n);
+      else unloadPage(n);
+    }
+  }, { rootMargin: '150% 0px' });
 
   function currentPage() {
     let best = 1, bestDist = Infinity;
@@ -178,6 +221,8 @@ export function buildViewerHtml(lib: string, worker: string): string {
       const h = first.getViewport({ scale }).height;
       pagesEl.replaceChildren();
       rendered = new Set();
+      renderTokens = new Map();
+      renderTasks.clear();
       pageEls = [];
       for (let i = 1; i <= doc.numPages; i++) {
         const el = document.createElement('div');
