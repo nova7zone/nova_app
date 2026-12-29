@@ -30,6 +30,17 @@ export function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
+/**
+ * 저장하려는 경로가 덮어쓰면 안 되는 파일(원본, 쪽 추가에 쓴 파일)과 같은지 찾습니다.
+ * 같은 파일이 있으면 그 경로를, 없으면 null을 돌려줍니다. 대소문자와 구분자 차이는 무시합니다.
+ */
+export function findProtectedPath(target: string, protectedPaths: (string | null)[]): string | null {
+  for (const p of protectedPaths) {
+    if (p && samePath(p, target)) return p;
+  }
+  return null;
+}
+
 export function basename(path: string): string {
   return path.split(/[\\/]/).pop() || path;
 }

@@ -10,10 +10,37 @@ fn read_file(path: String) -> Result<Response, String> {
         .map_err(|e| format!("파일을 읽지 못했습니다: {e}"))
 }
 
-/// 저장 대화상자에서 고른 경로에 바이트를 씁니다. 같은 이름이면 덮어씁니다(사용자가 대화상자에서 확인한 경우).
+/// 같은 폴더에 만들 임시 파일 경로. 이름을 바꿔 덮어쓰려면 같은 폴더(같은 드라이브)여야 합니다.
+fn tmp_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(".nova-tmp");
+    std::path::PathBuf::from(s)
+}
+
+/// 임시 파일에 먼저 쓰고 이름을 바꿔 덮어씁니다. 쓰는 도중 실패해도 기존 파일은 그대로 남습니다.
+/// write_tmp는 임시 파일에 내용을 쓰는 동작이며, 테스트에서 실패를 흉내 내려고 바꿔 끼울 수 있습니다.
+fn write_atomic(
+    path: &std::path::Path,
+    bytes: &[u8],
+    write_tmp: impl Fn(&std::path::Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let tmp = tmp_path(path);
+    if let Err(e) = write_tmp(&tmp, bytes) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("파일을 저장하지 못했습니다: {e}"));
+    }
+    // Windows에서 rename은 이미 있는 파일을 바꿔 줍니다(MOVEFILE_REPLACE_EXISTING).
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("파일을 저장하지 못했습니다: {e}"));
+    }
+    Ok(())
+}
+
+/// 저장 대화상자에서 고른 경로에 바이트를 씁니다. 원본과 같은 경로인지는 화면 쪽에서 먼저 막습니다.
 #[tauri::command]
 fn write_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
-    std::fs::write(&path, bytes).map_err(|e| format!("파일을 저장하지 못했습니다: {e}"))
+    write_atomic(std::path::Path::new(&path), &bytes, |p, b| std::fs::write(p, b))
 }
 
 /// 실행 인자로 받은 경로가 상대 경로이면 base(작업 폴더)를 기준으로 절대 경로로 바꿉니다.
@@ -40,8 +67,62 @@ fn launch_file() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::to_absolute;
-    use std::path::Path;
+    use super::{to_absolute, tmp_path, write_atomic};
+    use std::path::{Path, PathBuf};
+
+    /// 테스트마다 따로 쓰는 임시 폴더. 프로세스 번호와 이름으로 겹치지 않게 합니다.
+    fn test_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("nova-pdf-test-{}-{}", std::process::id(), name));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn atomic_write_creates_and_overwrites() {
+        let dir = test_dir("overwrite");
+        let file = dir.join("a.pdf");
+        write_atomic(&file, b"first", |p, b| std::fs::write(p, b)).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"first");
+        write_atomic(&file, b"second", |p, b| std::fs::write(p, b)).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"second");
+        // 임시 파일이 남지 않아야 합니다.
+        assert!(!tmp_path(&file).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_write_keeps_existing_file_and_cleans_tmp() {
+        let dir = test_dir("failure");
+        let file = dir.join("keep.pdf");
+        std::fs::write(&file, b"original").unwrap();
+
+        // 임시 파일에 절반만 쓰고 실패하는 상황을 흉내 냅니다.
+        let result = write_atomic(&file, b"new content", |p, _| {
+            std::fs::write(p, b"new c")?;
+            Err(std::io::Error::new(std::io::ErrorKind::Other, "디스크 가득 참(시험)"))
+        });
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"original", "기존 파일이 그대로여야 합니다");
+        assert!(!tmp_path(&file).exists(), "임시 파일이 정리되어야 합니다");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_rename_keeps_existing_and_cleans_tmp() {
+        let dir = test_dir("rename-fail");
+        // 대상이 폴더이면 이름 바꾸기가 실패합니다.
+        let target = dir.join("is-a-dir");
+        std::fs::create_dir_all(&target).unwrap();
+
+        let result = write_atomic(&target, b"data", |p, b| std::fs::write(p, b));
+
+        assert!(result.is_err());
+        assert!(target.is_dir(), "대상이 그대로여야 합니다");
+        assert!(!tmp_path(&target).exists(), "임시 파일이 정리되어야 합니다");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn relative_path_is_joined_with_base() {

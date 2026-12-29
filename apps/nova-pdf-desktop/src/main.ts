@@ -7,6 +7,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 
 import {
   basename,
+  findProtectedPath,
   formatDate,
   formatSize,
   loadRecent,
@@ -431,6 +432,8 @@ async function openEditDialog() {
   const dlg = openDialogEl();
   const delInput = h('input', { placeholder: '예: 2, 5-7' });
   let insertBytes: Uint8Array | null = null;
+  // 쪽을 가져온 파일의 경로. 저장할 때 이 파일을 덮어쓰지 않게 비교하는 데 씁니다.
+  let insertPath: string | null = null;
   const insertLabel = h('span', { class: 'muted' }, '가져온 PDF 없음');
   const insertBtn = h('button', {}, '다른 PDF에서 쪽 추가…');
   const insertSpec = h('input', { placeholder: '가져올 쪽 (비우면 전체). 예: 1-3' });
@@ -441,6 +444,7 @@ async function openEditDialog() {
     const picked = await openDialog({ multiple: false, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
     if (typeof picked === 'string') {
       insertBytes = await readBytes(picked);
+      insertPath = picked;
       insertLabel.textContent = basename(picked);
     }
   });
@@ -471,6 +475,17 @@ async function openEditDialog() {
         filters: [{ name: 'PDF', extensions: ['pdf'] }],
       });
       if (!target) return; // 저장을 취소한 경우
+
+      // "원본은 그대로 둔다"는 약속을 지킵니다. 원본이나 쪽을 가져온 파일을 고르면 저장하지 않습니다.
+      const blocked = findProtectedPath(target, [tab.path, insertPath]);
+      if (blocked) {
+        const what = samePath(blocked, tab.path) ? '원본 파일' : '쪽을 가져온 파일';
+        await message(`${what}에는 저장할 수 없습니다.\n다른 이름을 골라 다시 저장해 주세요.`, {
+          title: '저장하지 않았습니다',
+        });
+        return; // 편집 창은 그대로 두어, 바로 다시 저장할 수 있게 합니다.
+      }
+
       await writeBytes(target, out);
       dlg.close();
       // 저장한 파일은 원본 탭을 그대로 두고 새 탭으로 엽니다.
