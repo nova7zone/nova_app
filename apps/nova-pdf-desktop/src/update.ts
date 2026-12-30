@@ -1,8 +1,8 @@
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 
 /** 이 Windows 앱의 버전. 릴리스할 때 tauri.conf.json과 같이 올립니다. */
-export const APP_VERSION = '0.1.4';
-export const APP_VERSION_CODE = 6;
+export const APP_VERSION = '0.1.5';
+export const APP_VERSION_CODE = 7;
 
 /**
  * GitHub 저장소의 버전 정보 파일. 저장소가 공개라서 로그인 없이 읽을 수 있습니다.
