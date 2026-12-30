@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -24,9 +24,12 @@ export function PasswordDialog({
   const [value, setValue] = useState('');
 
   // 창이 다시 열릴 때(틀린 암호 후 재입력 포함) 이전 입력을 비웁니다.
-  useEffect(() => {
+  // 효과 안에서 상태를 바꾸지 않고, visible이 바뀐 그 렌더에서 한 번만 맞춥니다. (React 권장 방식)
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
     if (visible) setValue('');
-  }, [visible]);
+  }
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>

@@ -2,7 +2,10 @@ import { Asset } from 'expo-asset';
 import * as FileSystem from 'expo-file-system/legacy';
 
 // metro.config.js에서 .txt를 자산으로 등록했으므로 JS로 실행되지 않고 번들에 텍스트로 들어갑니다.
+// Metro가 자산 번호를 돌려주는 방식이라 require를 씁니다. (import로는 번호를 받지 못하고 타입도 맞지 않습니다)
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const libModule: number = require('../../assets/pdfjs/pdf.min.txt');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const workerModule: number = require('../../assets/pdfjs/pdf.worker.min.txt');
 
 async function readAssetText(module: number): Promise<string> {

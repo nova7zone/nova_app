@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -20,9 +20,13 @@ export function RenameDialog({
   const theme = useTheme();
   const [value, setValue] = useState(initialName);
 
-  useEffect(() => {
+  // 창이 열릴 때, 또는 열려 있는 동안 이름이 바뀔 때 입력값을 새 이름으로 맞춥니다.
+  // 효과 안에서 상태를 바꾸지 않고, 바뀐 그 렌더에서 한 번만 맞춥니다. (React 권장 방식)
+  const [synced, setSynced] = useState({ visible, initialName });
+  if (synced.visible !== visible || synced.initialName !== initialName) {
+    setSynced({ visible, initialName });
     if (visible) setValue(initialName);
-  }, [visible, initialName]);
+  }
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>

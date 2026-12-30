@@ -14,9 +14,9 @@ PDF를 열어 보는 일에 광고나 불필요한 기능이 끼어드는 것이
 ## 기능
 
 - PDF 보기, 내용 검색과 검색어 하이라이트, 쪽 이동
-- 암호가 걸린 PDF 열기 (Windows)
+- 암호가 걸린 PDF 열기 (암호가 걸린 PDF는 편집할 수 없습니다)
 - 확대·축소, 인쇄 (Windows)
-- 쪽 지우기·다른 PDF의 쪽 추가 후 **새 파일로 저장** (원본은 그대로)
+- 쪽 지우기·다른 PDF의 쪽 추가 후 **새 파일로 저장** (원본은 그대로. Windows는 원본 경로에는 저장하지 않습니다)
 - 최근 파일 목록, 파일별 마지막 쪽 기억
 - 탭으로 여러 PDF 열기 (Windows), 다른 앱·탐색기에서 "PDF로 열기"
 - 앱 안에서 업데이트 확인
@@ -48,6 +48,7 @@ npm run release:desktop    # Windows: 설치 파일 빌드 → Drive 업로드 �
 npm run new-app -- nova-memo "Nova Memo"   # 새 앱 만들기
 ```
 
+- 수정한 뒤에는 `npm run check`로 타입 검사, lint, 자동 테스트, Rust 테스트를 한 번에 확인합니다. (`-- --fast`는 Rust 테스트 제외)
 - Windows 앱을 빌드하려면 Rust와 Visual Studio C++ 빌드 도구가 필요합니다.
 - 배포 구조, 규칙, 버전 관리는 [CLAUDE.md](CLAUDE.md)에 정리되어 있습니다.
 - 업데이트 확인은 `versions/<앱>.json`을 읽습니다. 릴리스 스크립트가 갱신합니다.

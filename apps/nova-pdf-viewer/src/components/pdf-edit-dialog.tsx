@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -35,13 +35,17 @@ export function PdfEditDialog({
   const [insertSpec, setInsertSpec] = useState('');
   const [source, setSource] = useState<PdfEntry | null>(null);
 
-  useEffect(() => {
+  // 창이 열릴 때마다 입력을 비웁니다. 효과 안에서 상태를 바꾸지 않고, visible이 바뀐 그 렌더에서
+  // 한 번만 맞춥니다. (React 권장 방식)
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
     if (visible) {
       setDeleteSpec('');
       setInsertSpec('');
       setSource(null);
     }
-  }, [visible]);
+  }
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
